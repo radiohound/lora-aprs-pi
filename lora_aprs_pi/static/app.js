@@ -2,6 +2,7 @@
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
+const START_HASH = location.hash;     // before show() rewrites it: messages.js reads a link like #messages/thread/N0TEST-7 from here
 let password = "";            // asked for once if the station has a settings password
 let options = null;           // boards and symbols, from /api/settings
 let lastHeardId = 0;
@@ -55,13 +56,14 @@ function inMinutes(s) {
 
 // ---------- tabs ----------
 
-const tabs = ["status", "heard", "settings", "wifi"];
+const tabs = ["status", "heard", "messages", "settings", "wifi"];
 function show(name) {
   for (const t of tabs) {
     $(`#tab-${t}`).hidden = t !== name;
     $(`#t-${t}`).setAttribute("aria-selected", String(t === name));
   }
   if (name === "heard") { unseen = 0; badge(); }
+  if (name === "messages" && typeof messagesShown === "function") messagesShown();   // (messages.js loads after this file)
   if (name === "settings") loadSettings();
   if (name === "wifi") loadWifi();
   history.replaceState(null, "", `#${name}`);
@@ -78,6 +80,7 @@ function badge() {
 
 function renderStatus(s) {
   lastStatus = s;
+  if (typeof messagesStatus === "function") messagesStatus(s.messages);
   $("#callsign").textContent = s.callsign === "N0CALL" ? "LoRa APRS Pi" : s.callsign;
   $("#sim").hidden = !s.simulate;
   const r = s.radio;
@@ -586,7 +589,7 @@ async function poll() {
   }
 }
 
-const start = location.hash.slice(1);
+const start = location.hash.slice(1).split("/")[0];
 show(tabs.includes(start) ? start : "status");
 poll();
 setInterval(poll, 2000);

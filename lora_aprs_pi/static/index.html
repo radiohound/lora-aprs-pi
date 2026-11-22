@@ -51,6 +51,124 @@
     <ol id="heard-list" class="heard"></ol>
   </section>
 
+  <!-- Messages -->
+  <section id="tab-messages" class="tab" hidden aria-labelledby="t-messages">
+    <p id="m-err" class="bad-note" role="alert" hidden></p>
+
+    <!-- the conversations -->
+    <div id="mv-list">
+      <p id="m-me" class="hint"></p>
+      <div class="m-bar">
+        <button id="m-new" class="primary" type="button">New message</button>
+        <button id="m-bulletins" class="quiet" type="button">Bulletins <span id="m-bul-badge" class="badge" hidden></span></button>
+        <button id="m-groups" class="quiet" type="button">Groups and quick replies</button>
+      </div>
+      <p id="m-empty" class="empty">No messages yet. A message sent to this station shows up here, and the station acknowledges it automatically.</p>
+      <ul id="m-convs" class="convs"></ul>
+      <h2 id="m-gh" hidden>Group texts you sent</h2>
+      <ul id="m-gsent" class="convs"></ul>
+      <button id="m-delall" class="quiet danger" type="button">Delete all messages</button>
+      <div id="m-delall-ask" class="ask" hidden>
+        <p>Delete every message and conversation? You can undo for a few seconds.</p>
+        <button id="m-delall-yes" class="primary danger" type="button">Delete all</button>
+        <button id="m-delall-no" class="quiet" type="button">Keep them</button>
+      </div>
+      <p class="fineprint">Messages are plain text, readable by anyone, and are sent over amateur radio under this station's callsign. Anyone who can change settings on this page can send them.</p>
+    </div>
+
+    <!-- one conversation -->
+    <div id="mv-thread" hidden>
+      <div class="thead">
+        <button id="m-back-t" class="quiet back" type="button">‹ Messages</button>
+        <h2 id="m-to"></h2>
+        <p id="m-heard" class="hint"></p>
+        <button id="m-select" class="quiet" type="button">Select</button>
+        <button id="m-delsel" class="quiet danger" type="button" hidden>Delete selected (0)</button>
+        <button id="m-delconv" class="quiet danger" type="button">Delete conversation</button>
+      </div>
+      <div id="m-delconv-ask" class="ask" hidden>
+        <p>Delete every message with this station? You can undo for a few seconds.</p>
+        <button id="m-delconv-yes" class="primary danger" type="button">Delete</button>
+        <button id="m-delconv-no" class="quiet" type="button">Keep them</button>
+      </div>
+      <div id="m-msgs" class="msgs"></div>
+      <form id="m-form" class="compose" novalidate>
+        <div id="m-canned-t" class="chips"></div>
+        <textarea id="m-text" rows="2" autocomplete="off" autocapitalize="sentences" placeholder="Type a message" aria-label="Message"></textarea>
+        <div class="send-row">
+          <span id="m-count" class="count">0 / 67</span>
+          <span id="m-est" class="hint"></span>
+          <button id="m-send" class="primary" type="submit" disabled>Send</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- one group text -->
+    <div id="mv-group" hidden>
+      <button id="m-back-g" class="quiet back" type="button">‹ Messages</button>
+      <h2 id="m-gtitle"></h2>
+      <div id="m-gtext" class="bub out solo"></div>
+      <div id="m-gsum"></div>
+      <ul id="m-gmembers" class="members"></ul>
+      <button id="m-gmissed" class="primary" type="button" hidden>Send again to those who missed it</button>
+      <button id="m-gdel" class="quiet danger" type="button">Delete this group text</button>
+    </div>
+
+    <!-- a new message -->
+    <div id="mv-new" hidden>
+      <button id="m-back-n" class="quiet back" type="button">‹ Messages</button>
+      <h2>New message</h2>
+      <form id="n-form" novalidate>
+        <label>To (callsign with SSID)
+          <input id="n-to" list="n-calls" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="N0TEST-7">
+        </label>
+        <datalist id="n-calls"></datalist>
+        <label id="n-group-row" hidden>Or a group
+          <select id="n-group"></select>
+        </label>
+        <div id="m-canned-n" class="chips"></div>
+        <label>Message
+          <textarea id="n-text" rows="3" autocomplete="off" placeholder="Type a message"></textarea>
+        </label>
+        <p id="n-warn" class="hint bad" hidden>A big group: every person costs a message and an ack on the air.</p>
+        <div class="send-row">
+          <span id="n-count" class="count">0 / 67</span>
+          <span id="n-est" class="hint"></span>
+          <button id="n-send" class="primary" type="submit" disabled>Send</button>
+        </div>
+        <p class="hint">Plain letters, digits and punctuation only (no { | ~). Emoticons like :) are sent as text and drawn as icons here.</p>
+      </form>
+    </div>
+
+    <!-- bulletins -->
+    <div id="mv-bulletins" hidden>
+      <button id="m-back-b" class="quiet back" type="button">‹ Messages</button>
+      <h2>Bulletins</h2>
+      <p class="hint">Bulletins and announcements are heard on the air from other stations. They are never acknowledged, and a new line with the same ID replaces the old one.</p>
+      <p id="b-empty" class="empty">None heard yet.</p>
+      <ul id="b-list" class="heard"></ul>
+      <button id="b-clear" class="quiet danger" type="button">Clear all bulletins</button>
+    </div>
+
+    <!-- groups and quick replies -->
+    <div id="mv-groups" hidden>
+      <button id="m-back-gr" class="quiet back" type="button">‹ Messages</button>
+      <h2>Groups</h2>
+      <p class="hint">A group text goes to each person as their own message, so you see who received it. Every person costs a message and an ack on the air.</p>
+      <div id="g-list"></div>
+      <h2>Quick replies</h2>
+      <p class="hint">One per line; they appear above the message box.</p>
+      <textarea id="g-canned" rows="6" aria-label="Quick replies"></textarea>
+      <button id="g-canned-save" class="primary" type="button">Save quick replies</button>
+      <span id="g-canned-msg" class="hint"></span>
+    </div>
+
+    <div id="m-undo" class="toast" role="status" hidden>
+      <span id="m-undo-text"></span>
+      <button id="m-undo-btn" class="quiet" type="button">Undo</button>
+    </div>
+  </section>
+
   <!-- Settings -->
   <section id="tab-settings" class="tab" hidden aria-labelledby="t-settings">
     <form id="settings-form" novalidate>
@@ -307,10 +425,12 @@
 <nav class="tabs" role="tablist">
   <button role="tab" id="t-status" aria-controls="tab-status" aria-selected="true">Status</button>
   <button role="tab" id="t-heard" aria-controls="tab-heard" aria-selected="false">Heard <span id="heard-badge" class="badge" hidden></span></button>
+  <button role="tab" id="t-messages" aria-controls="tab-messages" aria-selected="false">Messages <span id="msg-badge" class="badge" hidden></span></button>
   <button role="tab" id="t-settings" aria-controls="tab-settings" aria-selected="false">Settings</button>
   <button role="tab" id="t-wifi" aria-controls="tab-wifi" aria-selected="false">WiFi</button>
 </nav>
 
 <script src="/app.js"></script>
+<script src="/messages.js"></script>
 </body>
 </html>

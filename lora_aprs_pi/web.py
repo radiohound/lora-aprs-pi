@@ -14,7 +14,7 @@ from . import config, gps, hardware, igate
 log = logging.getLogger("web")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
+FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/messages.js": "messages.js",
          **{f"/symbols/symbols-{n}.png": f"symbols/symbols-{n}.png" for n in range(3)}}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".png": "image/png"}
@@ -118,6 +118,8 @@ class Handler(BaseHTTPRequestHandler):
                                      "max_chip_dbm": p["max_chip_dbm"]} for k, p in hardware.PROFILES.items()},
                     "symbols": config.SYMBOLS,
                     "serial_ports": gps.serial_ports()}})
+            if url.path.startswith("/api/messages"):
+                return self._messages_get(url.path, q)
             if url.path == "/api/wifi":
                 return self._json(self.wifi.status() if self.wifi else {"available": False})
             if url.path == "/api/wifi/scan":
@@ -153,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/beacon":
                 self.station.beacon_now()
                 return self._json({"ok": True})
+            if url.path.startswith("/api/messages/"):
+                return self._messages_post(url.path[len("/api/messages/"):], body)
             if url.path == "/api/wifi/connect" and self.wifi:
                 ssid = str(body.get("ssid", ""))
                 if not ssid:
@@ -164,6 +168,56 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             log.exception("POST %s", url.path)
             return self._json({"error": str(exc)}, 500)
+
+    # ---- messages ----
+
+    def _messages_get(self, path, q):
+        m = self.station.messenger
+        if path == "/api/messages":
+            return self._json(m.overview())
+        if path == "/api/messages/thread":
+            if "group" in q:
+                g = m.group_thread(int(q["group"][0]))
+                return self._json(g) if g else self._json({"error": "No such group message"}, 404)
+            return self._json(m.thread(q.get("call", [""])[0]))
+        if path == "/api/messages/bulletins":
+            return self._json({"bulletins": m.bulletin_list()})
+        if path == "/api/messages/estimate":
+            return self._json(self.station.estimate_message(q.get("to", [""])[0].strip().upper(), q.get("text", [""])[0]))
+        return self._json({"error": "Not found"}, 404)
+
+    def _messages_post(self, action, body):
+        m = self.station.messenger
+        if action == "send":
+            if body.get("group"):
+                got, err = m.send_group(str(body["group"]), str(body.get("text", "")))
+                return self._json({"error": err} if err else {"group": got}, 422 if err else 200)
+            msg, err = m.send(str(body.get("to", "")), str(body.get("text", "")))
+            return self._json({"error": err} if err else {"message": msg}, 422 if err else 200)
+        if action == "read":
+            m.mark_read(body.get("call"), bool(body.get("bulletins")))
+            return self._json({"ok": True})
+        if action == "delete":
+            keys = body.get("bulletins")
+            return self._json(m.delete(ids=[int(i) for i in body.get("ids", [])], call=body.get("call"),
+                                       everything=bool(body.get("all")),
+                                       bulletin_keys=keys if isinstance(keys, list) else None, all_bulletins=keys is True))
+        if action == "undo":
+            return self._json({"ok": m.undo(str(body.get("token", "")))})
+        if action in ("cancel", "resend"):
+            ok = getattr(m, action)(int(body.get("id", 0)))
+            return self._json({"ok": ok})
+        if action == "resend_group":
+            return self._json({"resent": m.resend_group_missed(int(body.get("group_id", 0)))})
+        if action == "group":
+            err = m.set_group(str(body.get("name", "")), [str(c) for c in body.get("members", [])])
+            return self._json({"error": err} if err else {"ok": True}, 422 if err else 200)
+        if action == "group_delete":
+            return self._json({"ok": m.delete_group(str(body.get("name", "")))})
+        if action == "canned":
+            err = m.set_canned([str(c) for c in body.get("lines", [])])
+            return self._json({"error": err} if err else {"ok": True}, 422 if err else 200)
+        return self._json({"error": "Not found"}, 404)
 
     def _allowed(self):
         want = self.station.password()
