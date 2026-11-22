@@ -9,7 +9,7 @@ import random
 import threading
 import time
 
-from . import aprs, config, digi, frames, hardware, igate, lacf, mqtt, power, smartbeacon
+from . import aprs, config, digi, frames, hardware, igate, lacf, messages, mqtt, power, smartbeacon
 from .sx126x import airtime_s
 from .gps import Gps
 from .sx126x import RadioError
@@ -59,6 +59,7 @@ class Station:
         state_dir = os.path.dirname(os.path.abspath(cfg_path))
         self.auto_power = power.AutoPower(self.cfg["radio"]["power_dbm"],
                                           os.path.join(state_dir, "power-state.json"))
+        self.messenger = messages.Messenger(os.path.join(state_dir, "messages.json"), self._my_call, self._heard_info)
         self.is_position_due = time.time() + FIRST_BEACON_DELAY_S
         self.mqtt = None                     # MQTT connection to the collector, when ticked
         self.events = None                   # the event lines and counts it sends
@@ -89,6 +90,20 @@ class Station:
         if self.mqtt:
             self.mqtt.stop()
         self._close_radio()
+        self.messenger.flush(force=True)
+
+    def _my_call(self):
+        return self.cfg["station"]["callsign"]
+
+    def _heard_info(self, call):
+        """When we last heard a station, for the Messages page (newest first in self.heard)."""
+        call = call.upper()
+        with self.lock:
+            for e in self.heard:
+                if e.get("dir") == "rx" and (e.get("source") or "").upper() == call:
+                    return {"time": e["time"], "rssi": e.get("rssi"), "snr": e.get("snr"), "distance_km": e.get("distance_km"),
+                            "bearing": e.get("bearing"), "via": "digipeater" if "*" in (e.get("path") or "") else "direct"}
+        return None
 
     def _start_gps(self):
         old = self.gps
@@ -201,6 +216,7 @@ class Station:
                 if time.time() >= self.aprs_status_due:
                     self._status()
                 self._run_digi_jobs()
+                self._messages_tick()
                 conn = self.aprsis
                 if conn and conn.logins != self._announced_logins:      # just logged in: position and status now, not later
                     self._announced_logins = conn.logins
@@ -252,6 +268,7 @@ class Station:
                     entry.update(pkt)
                     self._add_distance(entry)
                     self._own_repeat(entry)
+                    self.messenger.on_rx(pkt, rssi, snr)
                 self._gate(entry, got["text"])
                 self._maybe_repeat(entry, got["text"], raw, rssi, snr, freq_offset, heard)
         with self.lock:
@@ -520,6 +537,53 @@ class Station:
                         "power_dbm": level})
         log.info("TX %s beacon, %d bytes, %d ms: %s", used, len(frame), on_air * 1000, tnc2.decode())
 
+    def _messages_tick(self):
+        """Send the next message or ack that is due (one per pass). Messages stay plain
+        standard-format text: nothing here is encoded in LACF or hidden in any way."""
+        m = self.messenger
+        now = time.time()
+        item = m.next_tx(now)
+        if item is None:
+            m.flush()
+            return
+        with self.lock:
+            cfg = copy.deepcopy(self.cfg)
+        call = cfg["station"]["callsign"]
+        if call == "N0CALL" or self.radio is None:
+            m.tx_failed(item, now, hold=60)
+            return
+        tnc2 = aprs.build(call, cfg["beacon"]["path"], item["info"])
+        try:
+            frame, used = frames.encode(tnc2, "standard")
+        except ValueError as exc:
+            log.warning("message not sent: %s", exc)
+            m.tx_failed(item, now, hold=300)
+            return
+        on_air = self.radio.transmit(frame, None)
+        if self.events:
+            self._feed("tx", self.events.tx(frame))
+        with self.lock:
+            self.counts["tx"] += 1
+        self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(), "error": None, "source": call,
+                        "airtime_ms": round(on_air * 1000), "type": "message", "comment": item["info"][11:]})
+        m.tx_done(item, time.time())
+        log.info("TX %s %s, %d bytes, %d ms: %s", item["kind"], used, len(frame), on_air * 1000, tnc2.decode())
+
+    def estimate_message(self, to, text):
+        """Bytes and air time of one message and of its ack at the current radio settings (for the Messages page)."""
+        with self.lock:
+            cfg = copy.deepcopy(self.cfg)
+        call = cfg["station"]["callsign"]
+        rd = cfg["radio"]
+        path = cfg["beacon"]["path"]
+
+        def air(info):
+            frame = frames.PLAIN + aprs.build(call, path, info)
+            return len(frame), airtime_s(len(frame), rd["sf"], rd["bw_khz"], rd["cr"], config.PREAMBLE)
+        n, t = air(messages.build_info(to or "N0CALL", text or "", "12345"))
+        an, at = air(messages.build_info(to or "N0CALL", "ack12345"))
+        return {"bytes": n, "air_s": round(t, 2), "ack_bytes": an, "ack_air_s": round(at, 2), "sf": rd["sf"], "bw_khz": rd["bw_khz"]}
+
     def _status(self):
         """The status message: over the air (and to APRS-IS when the iGate is on), after
         start-up and then every few hours. Nothing when there is no text or no beacon."""
@@ -637,6 +701,8 @@ class Station:
         return {"avg_dbm": round(avg, 1), "min_dbm": min(samples), "max_dbm": max(samples), "samples": len(samples)}
 
     def status(self):
+        # the messenger's lock is taken before ours here, never inside it: its overview() asks us about heard stations while holding its own
+        msg_counts = {"unread": sum(self.messenger.unread()), "pending": self.messenger.pending()}
         with self.lock:
             cfg = self.cfg
             prof, rs = config.radio_settings(cfg)
@@ -676,6 +742,7 @@ class Station:
                                    "max_dbm": auto_max, "note": self.auto_power.note},
                 },
                 "counts": dict(self.counts),
+                "messages": msg_counts,
                 "digi": {"mode": cfg["digi"]["mode"], "waiting": len(self.digi_jobs)},
                 "igate": dict(self.aprsis.status(), enabled=True) if self.aprsis else {
                     "enabled": cfg["igate"]["enabled"],

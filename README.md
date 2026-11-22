@@ -92,6 +92,7 @@ when you have several Pis.
 |---|---|
 | Status | Whether the radio is listening; the noise floor; radio settings; the power in use (including auto reduced power); APRS-IS login; MQTT; digipeater mode; the GPS, step by step (connected, receiving, position); packet counts, including damaged ones; and the next beacon and status message. **Send beacon now** sends one straight away, and the station's position to APRS-IS. |
 | Heard | Every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show the format (Standard or Experimental LACF), **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions, with their power), and **Your beacon, via …** (your beacon repeated by a digipeater, with its report when there is one). A packet that wasn't gated or repeated says why. |
+| Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on the tab counts what you haven't read. |
 | Settings | Callsign, beacon (with a picture of the chosen symbol, the comment and status message, and auto reduced power), digipeater, iGate, MQTT, radio, GPS (the serial devices found on the Pi are offered as buttons) and the settings password. Changes apply as soon as you save. |
 | WiFi | Join a network, or change and switch to the hotspot. |
 
@@ -110,6 +111,36 @@ and position (no fix yet with the satellites in view, a rough 2D fix, or a good 
 the satellites used and HDOP).
 
 <img src="phone.png" alt="The station's Status page on a phone, showing auto reduced power at work" width="300">
+
+## Messages
+
+The **Messages** tab is a small messaging area: a list of conversations (one per callsign, with an unread badge), a
+thread with chat bubbles, and a box to type in. It follows the APRS message rules (APRS 1.2 draft c, chapter 14).
+
+- **Receiving.** A message addressed to this station's callsign (with its SSID) is kept and, when it has a number,
+  **acknowledged automatically over the air**. A repeated copy is acknowledged again (at least 30 s apart) but shown only
+  once. Messages without a number, messages to other stations, queries and bulletins are never acknowledged. A message to
+  another SSID of yours is kept with a warning and not acknowledged.
+- **Sending.** Type to a callsign (suggestions come from the stations heard and your conversations). Text is plain ASCII, up to
+  67 characters (no `{ | ~`). The page shows a delivery state per message: *Waiting to send*, *Sent, try 2 of 6, next try in 1 min*,
+  *Delivered* (acked), *Rejected*, *No ack after 6 tries*. Retries start slow because LoRa is slow: 30 s, then 1, 2, 4, 8
+  and 16 minutes (about 31 minutes in all), and the page tells you the airtime of the message and its ack at your
+  spreading factor. Messages to one station go one at a time, each after the previous is acked, and two of your messages are
+  never closer than 3 seconds (like a beacon, a message is sent without first checking the channel). Click a message for *Stop retrying*, *Send again*, *Reply* or *Delete*.
+- **Group text.** *Groups and quick replies* saves lists of callsigns. A group text is sent to every member as their own
+  acked message and shown as one ("Delivered 3 of 5"), with each person's state and *Send again to those who missed it*.
+  Every person costs a message and an ack on the air, so big groups are slow (the page warns above 8, 12 is the limit).
+- **Delete** one message, a selection, a whole conversation, or everything; each asks first where it is big, and **Undo**
+  stays for 10 seconds.
+- **Bulletins** (`BLN1`, `BLN4WX`, announcements `BLNQ`, `CQ`/`ALL`/`QST`) heard on the air are kept on their own page. A new
+  line with the same ID from the same station replaces the old one and is marked *Updated*.
+- **Emoticons** such as `:)`, `<3` or `(y)` are sent as plain text and drawn as icons on this page.
+- **Quick replies** above the message box are editable.
+
+Everything on the air is plain readable text: nothing here is encrypted or hidden. Messages are stored on the Pi in
+`/etc/lora-aprs-pi/messages.json` (read-only to others, up to 2000 messages). Anyone who can change settings on this page
+can send messages from this station: set a settings password if others can reach the page. Not built yet (ideas):
+reply-ack when sending, compact quotes, meeting-spot objects, sending bulletins, radiograms, "deliver on hearing".
 
 ## Beacon formats
 
@@ -367,6 +398,8 @@ make run        # a pretend radio at http://localhost:8080
 | `lora_aprs_pi/frames.py` | Standard and LACF frames |
 | `lora_aprs_pi/lacf.py` | Python wrapper for the LACF C codec |
 | `lora_aprs_pi/aprs.py` | Building beacons, reading received packets |
+| `lora_aprs_pi/messages.py` | APRS messages: conversations, acks, retries, group text, bulletins, delete and undo |
+| `lora_aprs_pi/emoticons.py` | ASCII emoticons the page draws as icons |
 | `lora_aprs_pi/station.py` | The station: radio loop, heard list, beacons |
 | `lora_aprs_pi/igate.py` | APRS-IS connection, passcode, gating rules |
 | `lora_aprs_pi/static/symbols/` | The APRS symbol pictures shown in Settings: the [aprs.fi set by OH7LZB](https://github.com/hessu/aprs-symbols), under its own terms (see the README there) |
@@ -381,6 +414,7 @@ make run        # a pretend radio at http://localhost:8080
 | `lacf/` | The LACF reference codec, copied from lora-aprs-ideas |
 | `/etc/lora-aprs-pi/config.json` | Your settings, on the Pi |
 | `/etc/lora-aprs-pi/power-state.json` | The auto reduced power level, kept across restarts |
+| `/etc/lora-aprs-pi/messages.json` | Your messages, groups and quick replies |
 
 Logs: `journalctl -u lora-aprs-pi -f`
 
