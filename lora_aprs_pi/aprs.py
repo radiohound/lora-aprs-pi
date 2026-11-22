@@ -106,6 +106,7 @@ def parse(tnc2):
     elif dti == ":":
         out["type"] = "message"
         out["comment"] = info[11:] if len(info) > 11 else ""
+        out["addressee"] = info[1:10].strip() if len(info) > 10 else ""
     elif dti == ">":
         out["type"] = "status"
         out["comment"] = info[1:]

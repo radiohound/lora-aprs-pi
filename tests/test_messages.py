@@ -84,6 +84,13 @@ class TestParse(unittest.TestCase):
         self.assertIsNone(M.check_text("OK :) <3 (y)"))
 
 
+class TestHeardEntry(unittest.TestCase):
+    def test_parse_names_the_addressee(self):
+        from lora_aprs_pi import aprs
+        got = aprs.parse(b"K6ATV-3>APLPIK,WIDE1-1::K6ATV-4  :Test messaging :){1")
+        self.assertEqual((got["type"], got["addressee"], got["comment"]), ("message", "K6ATV-4", "Test messaging :){1"))
+
+
 class TestReceive(Base):
     def test_numbered_message_is_stored_and_acked(self):
         self.rx("N0TEST-7", ME, "hello", "12")
