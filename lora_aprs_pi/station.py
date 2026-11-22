@@ -565,7 +565,7 @@ class Station:
         with self.lock:
             self.counts["tx"] += 1
         self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(), "error": None, "source": call,
-                        "airtime_ms": round(on_air * 1000), "type": "message", "comment": item["info"][11:]})
+                        "airtime_ms": round(on_air * 1000), "type": "message", "comment": item["info"][11:], "addressee": item["to"]})
         m.tx_done(item, time.time())
         log.info("TX %s %s, %d bytes, %d ms: %s", item["kind"], used, len(frame), on_air * 1000, tnc2.decode())
 

@@ -241,7 +241,10 @@ function heardItem(e) {
   l1.append(el("span", "who", e.source || (e.text ? "?" : "Unreadable packet")));
   if (e.dir === "tx") l1.append(el("span", "tag sent", e.kind === "repeat" ? "Repeated" : e.type === "status" ? "Sent status" : "Sent"));
   if (e.repeating) l1.append(el("span", "tag sent", "Repeated"));
-  if (e.own_repeat) l1.append(el("span", "tag gated", e.repeated_by ? `Your beacon, via ${e.repeated_by}` : "Your beacon"));
+  if (e.own_repeat) {
+    const mine = e.type === "message" ? "Your message" : "Your beacon";
+    l1.append(el("span", "tag gated", e.repeated_by ? `${mine}, via ${e.repeated_by}` : mine));
+  }
   if (e.gated) l1.append(el("span", "tag gated", "Gated"));
   if (e.format === "lacf") l1.append(el("span", "tag lacf", "Experimental LACF"));
   else if (e.format === "standard") l1.append(el("span", "tag", "Standard"));
@@ -258,6 +261,7 @@ function heardItem(e) {
   if (e.dir === "tx" && e.airtime_ms) what.push(`${e.airtime_ms} ms on air`);
   if (e.dir === "tx" && e.power_dbm !== undefined && e.power_dbm !== null) what.push(`about ${e.power_dbm} dBm`);
   if (e.type && e.text) what.push(e.type);
+  if (e.type === "message" && e.addressee) what.push(`to ${e.addressee}`);
   if (e.distance_km !== undefined) what.push(`${e.distance_km} km at ${e.bearing}°`);
   if (e.altitude_ft !== undefined) what.push(`${e.altitude_ft} ft`);
   if (e.path) what.push(`via ${e.path}`);

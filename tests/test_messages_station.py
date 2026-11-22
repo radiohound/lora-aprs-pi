@@ -93,6 +93,7 @@ class TestMessagesStation(unittest.TestCase):
         self.assertEqual(len(self.st.radio.sent), before)               # nothing more is sent for it
         tx = [e for e in self.st.heard_since(0) if e["dir"] == "tx" and e.get("type") == "message"]
         self.assertTrue(tx)
+        self.assertIn("N0HHH-8", [e.get("addressee") for e in tx])      # the Heard tab says who a message went to
 
     def test_api_refuses_bad_input(self):
         code, got = self.post("/api/messages/send", {"to": "N0BBB-2", "text": "x" * 80})
