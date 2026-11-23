@@ -156,11 +156,20 @@ class TestReceive(Base):
         self.assertEqual(self.m.overview()["conversations"], [])
         self.assertIsNone(self.m.next_tx(self.clock()))
 
-    def test_other_ssid_of_ours_is_kept_with_a_warning_and_not_acked(self):
+    def test_messages_for_another_ssid_of_ours_are_ignored_too(self):
+        # only messages addressed to this station's own full callsign are kept; the other SSIDs of the same callsign are other stations
         self.rx("N0TEST-7", "K6ATV-9", "wrong ssid", "4")
-        c = self.m.overview()["conversations"][0]
-        self.assertEqual(c["other_ssid"], "K6ATV-9")
+        self.assertEqual(self.m.overview()["conversations"], [])
         self.assertIsNone(self.m.next_tx(self.clock()))
+
+    def test_other_ssid_messages_saved_by_an_older_version_are_dropped_on_load(self):
+        import json
+        with open(self.m.path, "w") as f:
+            json.dump({"messages": [
+                {"id": 1, "conv": "N0TEST-7", "dir": "in", "time": 1, "text": "old", "number": "4", "state": "other_ssid", "to": "K6ATV-9", "read": False},
+                {"id": 2, "conv": "N0TEST-7", "dir": "in", "time": 2, "text": "keep", "number": None, "state": "received", "read": False}]}, f)
+        self.m.load()
+        self.assertEqual([x["text"] for x in self.m.thread("N0TEST-7")["messages"]], ["keep"])
 
     def test_our_own_packet_coming_back_is_ignored(self):
         self.rx(ME, "N0TEST-7", "echo", "1")

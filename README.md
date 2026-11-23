@@ -100,8 +100,8 @@ thread with chat bubbles, and a box to type in. It follows the APRS message rule
 
 - **Receiving.** A message addressed to this station's callsign (with its SSID) is kept and, when it has a number,
   **acknowledged automatically over the air**. A repeated copy is acknowledged again (at least 30 s apart) but shown only
-  once. Messages without a number, messages to other stations, queries and bulletins are never acknowledged. A message to
-  another SSID of yours is kept with a warning and not acknowledged.
+  once. Messages without a number, messages to other stations (other SSIDs of your callsign are other stations), queries and
+  bulletins are never acknowledged, and only messages to this station are kept.
 - **Sending.** Type to a callsign (suggestions come from the stations heard and your conversations). Text is plain ASCII, up to
   67 characters (no `{ | ~`). The page shows a delivery state per message: *Waiting to send*, *Sent, try 2 of 6, next try in 1 min*,
   *Delivered* (acked), *Rejected*, *No ack after 6 tries*. Retries start slow because LoRa is slow: 30 s, then 1, 2, 4, 8

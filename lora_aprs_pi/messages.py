@@ -99,10 +99,6 @@ def check_text(text):
     return None
 
 
-def base_call(call):
-    return call.split("-")[0]
-
-
 # ---- the messenger ----
 
 class Messenger:
@@ -145,7 +141,8 @@ class Messenger:
                 pass
             return
         with self.lock:
-            self.messages = list(data.get("messages", []))
+            # messages kept for "another SSID of ours" by an earlier version are dropped: only messages to this station are kept
+            self.messages = [m for m in data.get("messages", []) if m.get("state") != "other_ssid"]
             self.bulletins = list(data.get("bulletins", []))
             self.groups = {str(k): list(v) for k, v in data.get("groups", {}).items()}
             self.canned = [str(c) for c in data.get("canned", CANNED_DEFAULT)] or list(CANNED_DEFAULT)
@@ -209,8 +206,6 @@ class Messenger:
                 self._got_bulletin(src, to, got["text"], now, "nws")
             elif to in GROUP_ADDRESSES:
                 self._got_bulletin(src, to, got["text"], now, "group", unique=True)
-            elif got["kind"] == "message" and base_call(to) == base_call(me) and CALL_RE.match(to):
-                self._store_in(src, got, now, rssi, snr, via, path, other_ssid=to)   # for another SSID of ours: shown with a warning, never acked
             self._touch()
 
     def _got_ack(self, src, got, now):
@@ -244,11 +239,9 @@ class Messenger:
             return
         self._store_in(src, got, now, rssi, snr, via, path)
 
-    def _store_in(self, src, got, now, rssi, snr, via, path, other_ssid=None):
+    def _store_in(self, src, got, now, rssi, snr, via, path):
         m = {"id": self._take_id(), "conv": src, "dir": "in", "time": now, "text": got["text"], "number": got["mm"],
-             "state": "other_ssid" if other_ssid else "received", "read": False, "rssi": rssi, "snr": snr, "via": via, "path": path}
-        if other_ssid:
-            m["to"] = other_ssid
+             "state": "received", "read": False, "rssi": rssi, "snr": snr, "via": via, "path": path}
         self.messages.append(m)
         self._trim()
 
@@ -599,8 +592,6 @@ class Messenger:
                 c["last_state"] = m["state"]
                 if m["dir"] == "in" and not m["read"]:
                     c["unread"] += 1
-                if m["state"] == "other_ssid":
-                    c["other_ssid"] = m.get("to")
             for c in convs.values():
                 c["heard"] = self._heard(c["call"])
             by_group = collections.OrderedDict()
