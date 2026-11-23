@@ -137,7 +137,6 @@ function mRenderList() {
     b.type = "button";
     const l1 = el("div", "line1");
     l1.append(el("span", "who", c.call));
-    if (c.other_ssid) l1.append(el("span", "tag", `for ${c.other_ssid}`));
     if (c.unread) l1.append(el("span", "badge", String(c.unread)));
     l1.append(el("span", "when", when(c.last)));
     const l2 = el("div", "what");
@@ -235,7 +234,6 @@ function mBubble(m) {
   }
   const body = el("div", "body");
   body.append(mParts(m.parts));
-  if (m.state === "other_ssid") body.append(el("div", "warn", `This was addressed to ${m.to}, not this station, so it was not acknowledged.`));
   const meta = el("div", "meta");
   meta.append(clock(m.time));
   if (!out) {
