@@ -33,11 +33,30 @@ Gating messages from APRS-IS back to RF is planned next.
 - An antenna on the HAT **before** you transmit
 - An amateur radio licence: the station won't transmit until you enter your callsign
 
+## Set up the Pi
+
+If you can already type commands on your Pi, skip to [Install](#install).
+
+1. In **Raspberry Pi Imager**, choose Raspberry Pi OS (Lite is fine). In its
+   settings, set a **hostname** (for example `lora-aprs-pi`), a username and
+   password, and your WiFi name, password and country, and **turn on SSH**. Then
+   write the card.
+2. Put the card in the Pi, power it up and wait a few minutes.
+3. On a computer on the same network, open Terminal (Mac or Linux) or PowerShell
+   (Windows) and type `ssh <username>@lora-aprs-pi.local`, using your username and
+   hostname.
+4. If that name isn't found, open your router's list of connected devices, find
+   the Pi and use its IP address instead, for example `ssh <username>@192.168.1.50`.
+
+After installing, use the same name or address in a web browser:
+`http://lora-aprs-pi.local`.
+
 ## Install
 
 On the Pi:
 
 ```bash
+sudo apt update && sudo apt install -y git
 git clone https://github.com/radiohound/lora-aprs-pi.git
 cd lora-aprs-pi
 sudo ./install.sh
