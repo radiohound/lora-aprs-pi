@@ -44,6 +44,19 @@ PROFILES = {
                    (25, 1, 13), (26, 1, 14), (27, 1, 15)],
         "pa_gain_db": 0, "max_chip_dbm": 27,
     },
+    # Nebra Indoor / Outdoor Hotspot Gen 1 (Raspberry Pi CM3 carrier) with a RAK2287 433 MHz
+    # card in its mPCIe concentrator slot. Nebra's hardware definitions (hm-pyhelper):
+    # SPI spidev1.2, concentrator reset GPIO 38, pulsed high then low like the RAK HAT.
+    "nebra_cm3_rak2287_433": {
+        "label": "Nebra Hotspot Gen 1 (CM3) with a RAK2287 433 MHz card - hears SF5 to SF12 at once",
+        "driver": "sx1302",
+        "spi_bus": 1, "spi_dev": 2,
+        "reset": 38, "power_en": -1,
+        "radio": "sx1250", "single_input": True, "rssi_offset": -207.0,
+        "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
+        "tx_lut": None,                       # filled in below: the same RAK2287 table
+        "pa_gain_db": 0, "max_chip_dbm": 27,
+    },
     "custom": {
         "label": "Other SX1262 / SX1268 board (enter the pins)",
         "spi_bus": 0, "spi_dev": 0, "spi_hz": 2_000_000,
@@ -53,6 +66,8 @@ PROFILES = {
         "pa_gain_db": 0, "max_chip_dbm": 8,
     },
 }
+
+PROFILES["nebra_cm3_rak2287_433"]["tx_lut"] = PROFILES["rak2287_433"]["tx_lut"]
 
 DEFAULT_PROFILE = "meshadv_m33s"   # the safe choice: a 30 dBm module on it just runs low
 PIN_KEYS = ("cs", "reset", "irq", "busy", "tx_en", "rx_en")

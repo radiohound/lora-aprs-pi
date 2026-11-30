@@ -42,6 +42,11 @@ if [ "${CONCENTRATOR:-0}" = 1 ]; then
   fi
   BOOTCFG=/boot/firmware/config.txt
   [ -f "$BOOTCFG" ] || BOOTCFG=/boot/config.txt
+  # Nebra Hotspot Gen 1 (Compute Module 3): the concentrator slot is on SPI1, chip select 2.
+  if grep -qa "Compute Module 3" /proc/device-tree/model 2>/dev/null && ! grep -q '^dtoverlay=spi1-3cs' "$BOOTCFG"; then
+    echo 'dtoverlay=spi1-3cs' >> "$BOOTCFG"
+    REBOOT=yes
+  fi
   # Pi 3 and 4: Bluetooth takes the good UART; give it to the GPS (then /dev/serial0 is ttyAMA0).
   if ! grep -q '^dtoverlay=disable-bt' "$BOOTCFG"; then
     echo 'dtoverlay=disable-bt' >> "$BOOTCFG"
@@ -67,7 +72,7 @@ if [ "${CONCENTRATOR:-0}" = 1 ]; then
      "$DEST/concentrator/"
   make -s -C "$DEST/concentrator" 2>&1 | grep -v -i warning || true
   [ -x "$DEST/concentrator/lora_conc" ] || { echo "The concentrator program did not build"; exit 1; }
-  echo "Choose the RAK2287 board on the setup page, and set the GPS to /dev/serial0."
+  echo "Choose the RAK2287 (or Nebra) board on the setup page. RAK Pi HAT: GPS on /dev/serial0."
 fi
 
 step "Settings folder"

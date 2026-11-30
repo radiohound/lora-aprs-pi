@@ -308,6 +308,14 @@ the GPS device to `/dev/serial0` (the HAT's GPS is on the Pi's serial pins; the
 installer turns off the serial login console and moves Bluetooth off the good
 UART with `dtoverlay=disable-bt`).
 
+**Nebra Hotspot Gen 1 (Indoor or Outdoor, Raspberry Pi CM3 inside):** put the
+RAK2287 433 MHz card in the concentrator slot and choose **Nebra Hotspot Gen 1
+(CM3) with a RAK2287 433 MHz card**. The concentrator is on `/dev/spidev1.2`
+with reset on GPIO 38; the installer adds `dtoverlay=spi1-3cs` when it finds a
+Compute Module 3. The Nebra carrier may not wire the RAK2287's GPS to the Pi,
+so use a USB GPS (e.g. `/dev/ttyACM0`) or a fixed position. The Gen 1 Nebras
+shipped with an SX1301 card (GL5712-UX); that one won't work here.
+
 How it works: `concentrator/lora_conc` is a small C program on Semtech's HAL
 (libloragw). The station resets the concentrator (GPIO 17), starts the program
 and talks to it over a pipe; `lora_aprs_pi/sx1302.py` is the driver. The HAL is

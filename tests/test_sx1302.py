@@ -54,6 +54,23 @@ class ChannelPlanTest(unittest.TestCase):
         self.assertEqual(std, (433_775_000, 9, 250))
 
 
+class NebraProfileTest(unittest.TestCase):
+    def test_nebra_pins(self):
+        prof = dict(hardware.PROFILES["nebra_cm3_rak2287_433"], helper=FAKE)
+        os.environ["FAKE_CONC_ARGS"] = args = tempfile.mktemp()
+        gpio = FakeGpio()
+        radio = SX1302(prof, gpio=gpio)
+        try:
+            radio.begin(settings())
+            self.assertIn("--spi /dev/spidev1.2", open(args).read())
+            self.assertEqual(gpio.writes, [(38, 0), (38, 1), (38, 0)])
+            self.assertEqual(prof["tx_lut"], hardware.PROFILES["rak2287_433"]["tx_lut"])
+        finally:
+            radio.close()
+            os.environ.pop("FAKE_CONC_ARGS", None)
+            os.path.exists(args) and os.remove(args)
+
+
 class DriverTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
