@@ -3,6 +3,7 @@
 #   sudo ./install.sh
 #   sudo CONCENTRATOR=1 ./install.sh    also builds the RAK2287 / SX1302 concentrator support
 #                                        and frees the Pi's serial port for the HAT's GPS
+# Once installed, the concentrator program is rebuilt on every run, with or without CONCENTRATOR=1.
 # Your settings in /etc/lora-aprs-pi are kept when you run it again.
 set -euo pipefail
 
@@ -60,13 +61,21 @@ step "Building the LACF codec"
 make -s -C "$DEST" clean all
 (cd "$DEST" && python3 -c "from lora_aprs_pi import lacf; assert lacf.available(), lacf.load_error()")
 
-if [ "${CONCENTRATOR:-0}" = 1 ]; then
-  step "Building the concentrator program (fetches Semtech's sx1302_hal; a few minutes on a Pi 3)"
+# An installed concentrator program is rebuilt too, so an update never leaves the old one behind.
+if [ "${CONCENTRATOR:-0}" = 1 ] || [ -d "$DEST/concentrator" ]; then
+  step "Building the concentrator program (the first time fetches Semtech's sx1302_hal; a few minutes on a Pi 3)"
   mkdir -p "$DEST/concentrator"
   cp "$SRC/concentrator/lora_conc.c" "$SRC/concentrator/Makefile" "$SRC/concentrator/sx1302_hal-rak2287.patch" \
      "$DEST/concentrator/"
-  make -s -C "$DEST/concentrator" 2>&1 | grep -v -i warning || true
-  [ -x "$DEST/concentrator/lora_conc" ] || { echo "The concentrator program did not build"; exit 1; }
+  rm -f "$DEST/concentrator/lora_conc"        # a failed build must not leave an old program in use
+  if ! make -s -C "$DEST/concentrator" > "$DEST/concentrator/build.log" 2>&1; then
+    tail -n 40 "$DEST/concentrator/build.log"
+    echo
+    echo "The concentrator program did not build (full output: $DEST/concentrator/build.log)."
+    echo "Fix the problem and run the installer again. If this Pi no longer uses a"
+    echo "concentrator, remove it first:  sudo rm -rf $DEST/concentrator"
+    exit 1
+  fi
   echo "Choose the RAK2287 board on the setup page, and set the GPS to /dev/serial0."
 fi
 

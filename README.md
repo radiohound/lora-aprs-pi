@@ -303,6 +303,9 @@ sx1302_hal, which takes a few minutes on a Pi 3):
     sudo CONCENTRATOR=1 ./install.sh
     sudo reboot
 
+Later updates with a plain `sudo ./install.sh` rebuild the concentrator program
+too. If the build fails, the installer stops and says why.
+
 Then on the setup page choose **RAK2287 SX1302 concentrator, 433 MHz** and set
 the GPS device to `/dev/serial0` (the HAT's GPS is on the Pi's serial pins; the
 installer turns off the serial login console and moves Bluetooth off the good
