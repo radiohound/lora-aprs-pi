@@ -234,6 +234,15 @@
             </select>
           </label>
         </div>
+        <label>Also beacon on (experimental)
+          <select name="beacon.also_sf">
+            <option value="0">Off</option>
+            <option value="7">SF7</option><option value="8">SF8</option><option value="9">SF9</option>
+            <option value="10">SF10</option><option value="11">SF11</option><option value="12">SF12</option>
+          </select>
+        </label>
+        <p class="hint">Each beacon is sent a second time on this SF, right after the first, so SF12 and SF7
+          stations both hear it (for example SF12 above, SF7 here). Status messages and repeats are not doubled.</p>
         <label>Coding rate
           <select name="radio.cr">
             <option value="5">4/5</option><option value="6">4/6</option><option value="7">4/7</option><option value="8">4/8</option>

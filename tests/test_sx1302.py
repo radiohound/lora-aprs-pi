@@ -160,5 +160,27 @@ class StationHeardTest(unittest.TestCase):
             self.assertEqual(st.radio.sent_sf, [12])
 
 
+class DualSfBeaconTest(unittest.TestCase):
+    def test_beacon_on_sf12_and_sf7(self):
+        from lora_aprs_pi.sim_radio import SimRadio
+        from lora_aprs_pi.station import Station
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            errs = st.change_settings({"station": {"callsign": "K6ATV-10"},
+                                       "beacon": {"enabled": True, "use_gps": False, "latitude": 37.0,
+                                                  "longitude": -121.5, "also_sf": 7}})
+            self.assertEqual(errs, {})
+            st.radio = SimRadio()
+            st.radio.begin({"freq_mhz": 433.775, "sf": 12, "bw_khz": 125, "cr": 5, "preamble": 8, "chip_dbm": 20})
+            st._beacon(manual=True)
+            self.assertEqual(st.radio.sent_sf, [12, 7])
+            self.assertEqual(st.radio.sent[0], st.radio.sent[1])          # the same frame both times
+
+    def test_bad_value_refused(self):
+        from lora_aprs_pi import config
+        _, errs = config.update(config.load("/nonexistent"), {"beacon": {"also_sf": 13}})
+        self.assertIn("beacon.also_sf", errs)
+
+
 if __name__ == "__main__":
     unittest.main()

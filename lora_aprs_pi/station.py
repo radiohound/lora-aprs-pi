@@ -509,6 +509,27 @@ class Station:
                         "type": "position", "lat": round(pos[0], 5), "lon": round(pos[1], 5),
                         "power_dbm": level})
         log.info("TX %s beacon, %d bytes, %d ms: %s", used, len(frame), on_air * 1000, tnc2.decode())
+        also = bc.get("also_sf") or 0
+        if also and also != int(cfg["radio"]["sf"]):
+            self._beacon_again(frame, chip, also, used, tnc2, call, pos, level)
+
+    def _beacon_again(self, frame, chip, sf, used, tnc2, call, pos, level):
+        """The same beacon frame once more, on a second SF (experimental): SF12 and SF7
+        stations both hear it. Status messages and digipeats are not doubled."""
+        try:
+            on_air = self.radio.transmit(frame, chip, sf=sf)
+        except TypeError:                            # a radio that can't change SF per packet
+            self.beacon_note = "This radio can't send a beacon on a second SF"
+            return
+        if self.events:
+            self._feed("tx", self.events.tx(frame, sf=sf))
+        with self.lock:
+            self.counts["tx"] += 1
+        self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(),
+                        "error": None, "source": call, "airtime_ms": round(on_air * 1000), "sf": sf,
+                        "type": "position", "lat": round(pos[0], 5), "lon": round(pos[1], 5),
+                        "power_dbm": level})
+        log.info("TX %s beacon again on SF%d, %d ms", used, sf, on_air * 1000)
 
     def _status(self):
         """The status message: over the air (and to APRS-IS when the iGate is on), after

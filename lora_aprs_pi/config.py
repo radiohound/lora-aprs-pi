@@ -22,6 +22,7 @@ DEFAULTS = {
         "use_gps": False,
         "symbol": "/-",
         "comment": "LoRa APRS Pi",
+        "also_sf": 0,                 # 0 = off; else each beacon is sent again on this SF (e.g. SF12 + SF7)
         "comment_every": 1,           # the comment goes with every Nth beacon (1 = every one)
         "status_text": "",            # a status message (">text"), empty = none
         "status_every_h": 6,          # sent after start-up, then this many hours apart
@@ -198,6 +199,12 @@ def check(cfg):
     if len(str(bc["symbol"])) != 2:
         errs["beacon.symbol"] = "Two characters: table and symbol"
     bc["comment"] = str(bc["comment"])[:80]
+    try:
+        bc["also_sf"] = int(bc["also_sf"] or 0)
+        if bc["also_sf"] not in (0, 7, 8, 9, 10, 11, 12):
+            raise ValueError
+    except (TypeError, ValueError):
+        errs["beacon.also_sf"] = "Off, or SF7 to SF12"
     try:
         bc["comment_every"] = int(bc["comment_every"])
         if not 1 <= bc["comment_every"] <= 50:

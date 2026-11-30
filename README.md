@@ -320,6 +320,11 @@ Things to know:
   always SF5-SF12, and the digipeater repeats each packet on the SF it was
   heard on (an SF7 car is repeated at SF7, an SF12 balloon at SF12), on the
   main frequency.
+- **Beacon on two SFs (experimental):** "Also beacon on" sends each beacon a
+  second time, right after the first, on another SF, so SF12 and SF7 stations
+  both hear it (e.g. SF12 + SF7). It works on the SX1262 HATs too. Status
+  messages and digipeats are not doubled, and iGates that hear both copies gate
+  both (APRS-IS drops the duplicate).
 - **Extra channels:** `radio.rx_extra_mhz` in the settings file takes up to 7
   more frequencies (each SF5-SF12), within 0.7 MHz of the main frequency, e.g.
   `[433.9]`. The main channel sits 200 kHz below the radio's centre.

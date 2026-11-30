@@ -423,16 +423,26 @@ class SX126x:
             return None
         return -raw / 2.0
 
-    def transmit(self, payload, chip_dbm=None):
+    def _modulation(self, sf):
+        s = self.settings
+        bw, cr = float(s["bw_khz"]), int(s["cr"])
+        self._cmd(SET_MODULATION_PARAMS, sf, bw_code(bw), cr - 4, 1 if needs_ldro(sf, bw) else 0)
+
+    def transmit(self, payload, chip_dbm=None, sf=None):
         """Send one packet, wait until it's out, then go back to receive. Returns seconds on air.
-        chip_dbm sets the power for this packet only (auto reduced power); default is the setting."""
+        chip_dbm sets the power for this packet only (auto reduced power); default is the setting.
+        sf sends this packet on another SF (a second beacon); the radio goes back to its own after."""
         if not 0 < len(payload) <= 255:
             raise RadioError("packet must be 1 to 255 bytes")
         s = self.settings
         chip = int(max(-9, min(22, s["chip_dbm"] if chip_dbm is None else min(chip_dbm, s["chip_dbm"]))))
-        expect = airtime_s(len(payload), int(s["sf"]), float(s["bw_khz"]), int(s["cr"]), int(s["preamble"]))
+        own_sf = int(s["sf"])
+        sf = int(sf or own_sf)
+        expect = airtime_s(len(payload), sf, float(s["bw_khz"]), int(s["cr"]), int(s["preamble"]))
         self._cmd(SET_STANDBY, 0x00)
         self._cmd(SET_TX_PARAMS, chip & 0xFF, 0x04)
+        if sf != own_sf:
+            self._modulation(sf)
         self.clear_irq()
         self._wait_busy()
         self.spi.xfer([WRITE_BUFFER, 0x00, *payload])
@@ -452,6 +462,9 @@ class SX126x:
                 time.sleep(0.005)
         finally:
             self.clear_irq()
+            if sf != own_sf:
+                self._cmd(SET_STANDBY, 0x00)
+                self._modulation(own_sf)
             self.start_rx()
         return time.monotonic() - start
 

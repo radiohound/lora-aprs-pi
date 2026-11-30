@@ -206,6 +206,16 @@ class TestDriver(unittest.TestCase):
         self.assertEqual(gpio.levels[prof["rx_en"]], 1)
         self.assertEqual(gpio.levels[prof["tx_en"]], 0)
 
+    def test_transmit_on_another_sf_then_back(self):
+        radio, chip, _, _ = make_radio()
+        radio.begin(SETTINGS)
+        radio.start_rx()
+        radio.transmit(b"<\xff\x01N0CALL>APZ:>test", sf=7)
+        mods = chip.sent(sx.SET_MODULATION_PARAMS)
+        self.assertEqual(mods[-2], [sx.SET_MODULATION_PARAMS, 7, 0x04, 1, 0])    # SF7 for the packet
+        self.assertEqual(mods[-1], [sx.SET_MODULATION_PARAMS, 12, 0x04, 1, 1])   # SF12 again after
+        self.assertEqual(chip.log[-1][0], sx.SET_RX)
+
     def test_433_mhz_uses_sx1268_pa_table(self):
         radio, chip, _, _ = make_radio()
         radio.begin(SETTINGS)
