@@ -31,32 +31,6 @@ PROFILES = {
         "tcxo_volts": 1.8,
         "pa_gain_db": 8, "max_chip_dbm": 22,
     },
-    "rak2287_433": {
-        "label": "RAK2287 SX1302 concentrator, 433 MHz (RAK Pi HAT) - hears SF5 to SF12 at once",
-        "driver": "sx1302",
-        "spi_bus": 0, "spi_dev": 0,
-        "reset": 17, "power_en": -1,
-        "radio": "sx1250", "single_input": True, "rssi_offset": -207.0,
-        "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
-        # RAK's EU433 table (rak_common_for_gateway, rak2287 global_conf.eu_433.json)
-        "tx_lut": [(-6, 0, 0), (-3, 0, 1), (0, 0, 2), (3, 1, 3), (6, 1, 4), (10, 1, 5), (11, 1, 6),
-                   (12, 1, 7), (13, 1, 8), (14, 1, 9), (16, 1, 10), (20, 1, 11), (23, 1, 12),
-                   (25, 1, 13), (26, 1, 14), (27, 1, 15)],
-        "pa_gain_db": 0, "max_chip_dbm": 27,
-    },
-    # Nebra Indoor / Outdoor Hotspot Gen 1 (Raspberry Pi CM3 carrier) with a RAK2287 433 MHz
-    # card in its mPCIe concentrator slot. Nebra's hardware definitions (hm-pyhelper):
-    # SPI spidev1.2, concentrator reset GPIO 38, pulsed high then low like the RAK HAT.
-    "nebra_cm3_rak2287_433": {
-        "label": "Nebra Hotspot Gen 1 (CM3) with a RAK2287 433 MHz card - hears SF5 to SF12 at once",
-        "driver": "sx1302",
-        "spi_bus": 1, "spi_dev": 2,
-        "reset": 38, "power_en": -1,
-        "radio": "sx1250", "single_input": True, "rssi_offset": -207.0,
-        "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
-        "tx_lut": None,                       # filled in below: the same RAK2287 table
-        "pa_gain_db": 0, "max_chip_dbm": 27,
-    },
     "custom": {
         "label": "Other SX1262 / SX1268 board (enter the pins)",
         "spi_bus": 0, "spi_dev": 0, "spi_hz": 2_000_000,
@@ -67,7 +41,37 @@ PROFILES = {
     },
 }
 
-PROFILES["nebra_cm3_rak2287_433"]["tx_lut"] = PROFILES["rak2287_433"]["tx_lut"]
+# ---- SX1302 concentrators (RAK2287) ----
+# Radio settings from RAK's rak_common_for_gateway (rak2287 global_conf.eu_433 / us_902_928).
+# The 915 MHz module runs its SX1250 in differential input mode; the 433 MHz one in single input.
+RAK2287_BANDS = {
+    "433": {"single_input": True, "rssi_offset": -207.0,
+            "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
+            "tx_lut": [(-6, 0, 0), (-3, 0, 1), (0, 0, 2), (3, 1, 3), (6, 1, 4), (10, 1, 5), (11, 1, 6),
+                       (12, 1, 7), (13, 1, 8), (14, 1, 9), (16, 1, 10), (20, 1, 11), (23, 1, 12),
+                       (25, 1, 13), (26, 1, 14), (27, 1, 15)]},
+    "915": {"single_input": False, "rssi_offset": -215.4,
+            "tx_min_hz": 902_000_000, "tx_max_hz": 928_000_000,
+            "tx_lut": [(12, 1, 6), (13, 1, 7), (14, 1, 8), (15, 1, 9), (16, 1, 10), (17, 1, 11),
+                       (18, 1, 12), (19, 1, 13), (20, 1, 14), (21, 1, 15), (22, 1, 16), (23, 1, 17),
+                       (24, 1, 18), (25, 1, 19), (26, 1, 21), (27, 1, 22)]},
+}
+CONCENTRATOR_BOARDS = {
+    # RAK2287 / RAK5146 Pi HAT: SPI 0.0, reset GPIO 17 (active high)
+    "rak2287": ("RAK2287 SX1302 concentrator, {band} MHz (RAK Pi HAT)", 0, 0, 17),
+    # Nebra Indoor / Outdoor Hotspot Gen 1 (Raspberry Pi CM3 carrier) with a RAK2287 card in its
+    # concentrator slot. Nebra's hardware definitions (hm-pyhelper): spidev1.2, reset GPIO 38.
+    "nebra_cm3_rak2287": ("Nebra Hotspot Gen 1 (CM3) with a RAK2287 {band} MHz card", 1, 2, 38),
+}
+for _key, (_label, _bus, _dev, _reset) in CONCENTRATOR_BOARDS.items():
+    for _band, _radio in RAK2287_BANDS.items():
+        PROFILES[f"{_key}_{_band}"] = dict(
+            _radio, label=_label.format(band=_band) + " - hears SF5 to SF12 at once",
+            driver="sx1302", radio="sx1250", spi_bus=_bus, spi_dev=_dev, reset=_reset, power_en=-1,
+            tx_lut=list(_radio["tx_lut"]), pa_gain_db=0,
+            max_chip_dbm=max(row[0] for row in _radio["tx_lut"]))
+# keep "custom" last in the board list
+PROFILES["custom"] = PROFILES.pop("custom")
 
 DEFAULT_PROFILE = "meshadv_m33s"   # the safe choice: a 30 dBm module on it just runs low
 PIN_KEYS = ("cs", "reset", "irq", "busy", "tx_en", "rx_en")

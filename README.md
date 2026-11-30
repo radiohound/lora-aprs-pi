@@ -290,8 +290,8 @@ rate.
 
 ## RAK2287 concentrator: SF5 to SF12 at once
 
-A RAK2287 (SX1302 LoRaWAN concentrator, 433 MHz version, on RAK's Pi HAT) can
-be used instead of an SX1262 HAT. Its big difference: every 125 kHz channel
+A RAK2287 (SX1302 LoRaWAN concentrator, 433 or 915 MHz version, on RAK's Pi
+HAT) can be used instead of an SX1262 HAT. Its big difference: every 125 kHz channel
 decodes **all spreading factors, SF5 to SF12, at the same time**. One RAK2287
 on 433.775 MHz hears SF12 balloons and fixed stations and SF7/SF9 cars side by
 side, with no switching. The heard list shows the SF of each packet, and the
@@ -303,14 +303,14 @@ sx1302_hal, which takes a few minutes on a Pi 3):
     sudo CONCENTRATOR=1 ./install.sh
     sudo reboot
 
-Then on the setup page choose **RAK2287 SX1302 concentrator, 433 MHz** and set
+Then on the setup page choose **RAK2287 SX1302 concentrator, 433 MHz** (or 915 MHz) and set
 the GPS device to `/dev/serial0` (the HAT's GPS is on the Pi's serial pins; the
 installer turns off the serial login console and moves Bluetooth off the good
 UART with `dtoverlay=disable-bt`).
 
 **Nebra Hotspot Gen 1 (Indoor or Outdoor, Raspberry Pi CM3 inside):** put the
-RAK2287 433 MHz card in the concentrator slot and choose **Nebra Hotspot Gen 1
-(CM3) with a RAK2287 433 MHz card**. The concentrator is on `/dev/spidev1.2`
+RAK2287 card (433 or 915 MHz) in the concentrator slot and choose the matching
+**Nebra Hotspot Gen 1 (CM3) with a RAK2287** board. The concentrator is on `/dev/spidev1.2`
 with reset on GPIO 38; the installer adds `dtoverlay=spi1-3cs` when it finds a
 Compute Module 3. The Nebra carrier may not wire the RAK2287's GPS to the Pi,
 so use a USB GPS (e.g. `/dev/ttyACM0`) or a fixed position. The Gen 1 Nebras
@@ -338,7 +338,8 @@ Things to know:
   `[433.9]`. The main channel sits 200 kHz below the radio's centre.
 - **Bandwidth other than 125 kHz:** multi-SF needs 125 kHz, so the station then
   listens on the single-SF channel at the set SF and bandwidth only.
-- **Transmit:** 433.05 to 434.9 MHz, from RAK's power table (-6 to 27 dBm).
+- **Transmit:** 433.05 to 434.9 MHz (-6 to 27 dBm) or 902 to 928 MHz (12 to
+  27 dBm; nothing lower), from RAK's power tables.
   The table is RAK's; measure the real output before relying on the top end.
   Like any half-duplex radio it hears nothing while it transmits.
 - **No noise-floor graph:** the SX1302 has no idle-channel RSSI reading.

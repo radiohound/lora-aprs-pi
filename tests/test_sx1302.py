@@ -71,6 +71,36 @@ class NebraProfileTest(unittest.TestCase):
             os.path.exists(args) and os.remove(args)
 
 
+class BandProfileTest(unittest.TestCase):
+    def test_915_profile_from_rak(self):
+        p = hardware.PROFILES["rak2287_915"]
+        self.assertEqual((p["single_input"], p["rssi_offset"], p["max_chip_dbm"]), (False, -215.4, 27))
+        self.assertEqual(p["tx_lut"][0], (12, 1, 6))
+        self.assertEqual((p["spi_bus"], p["reset"]), (0, 17))
+        self.assertEqual(hardware.PROFILES["nebra_cm3_rak2287_915"]["reset"], 38)
+
+    def test_433_profile_single_input(self):
+        self.assertTrue(hardware.PROFILES["rak2287_433"]["single_input"])
+
+    def test_custom_stays_last(self):
+        self.assertEqual(list(hardware.PROFILES)[-1], "custom")
+
+    def test_915_arguments(self):
+        prof = dict(hardware.PROFILES["rak2287_915"], helper=FAKE)
+        os.environ["FAKE_CONC_ARGS"] = args = tempfile.mktemp()
+        radio = SX1302(prof, gpio=FakeGpio())
+        try:
+            radio.begin(settings(freq_mhz=915.0))
+            got = open(args).read()
+            for part in ("--single-input 0", "--rssi-offset -215.4", "--center 915200000",
+                         "--chan 915000000", "--tx-min 902000000", "--lut 12:1:6,"):
+                self.assertIn(part, got)
+        finally:
+            radio.close()
+            os.environ.pop("FAKE_CONC_ARGS", None)
+            os.path.exists(args) and os.remove(args)
+
+
 class DriverTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
