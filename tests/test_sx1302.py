@@ -131,6 +131,34 @@ class StationHeardTest(unittest.TestCase):
             entry = st.heard_since(0)[0]
             self.assertEqual((entry["sf"], entry["freq_mhz"]), (12, 433.775))
 
+    def _digi_station(self, d):
+        from lora_aprs_pi.sim_radio import SimRadio
+        from lora_aprs_pi.station import Station
+        st = Station(os.path.join(d, "config.json"), simulate=True)
+        self.assertEqual(st.change_settings({"station": {"callsign": "K6ATV-10"}, "digi": {"mode": "wide"}}), {})
+        st.radio = SimRadio()
+        st.radio.begin({"freq_mhz": 433.775, "sf": 12, "bw_khz": 125, "cr": 5, "preamble": 8, "chip_dbm": 20})
+        return st
+
+    def test_repeat_on_the_sf_heard(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = self._digi_station(d)
+            frame = b"<\xff\x01N0TEST-7>APLRT1,WIDE1-1:!3711.55N/12129.43W>Car"
+            st._received(frame, -90.0, 8.5, 120, {"sf": 7, "bw_khz": 125, "cr": 5, "freq_mhz": 433.775})
+            self.assertEqual(len(st.digi_jobs), 1)
+            st.digi_jobs[0]["due"] = 0
+            st._run_digi_jobs()
+            self.assertEqual(st.radio.sent_sf, [7])
+            self.assertEqual(st.heard_since(0)[0]["sf"], 7)          # the repeat, as listed
+
+    def test_repeat_without_heard_sf_uses_setting(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = self._digi_station(d)
+            st._received(b"<\xff\x01N0TEST-9>APLRT1,WIDE1-1:!3711.55N/12129.43W[Hiker", -100.0, 1.0, 0)
+            st.digi_jobs[0]["due"] = 0
+            st._run_digi_jobs()
+            self.assertEqual(st.radio.sent_sf, [12])
+
 
 if __name__ == "__main__":
     unittest.main()

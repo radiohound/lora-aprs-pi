@@ -166,10 +166,10 @@ class Events:
                       packet=_packet(text))
         return ev
 
-    def tx(self, frame, ok=True):
+    def tx(self, frame, ok=True, sf=None):
         ev = self._head("tx")
         if ev:
-            ev.update(radio=self._radio(), frame={"class": classify(frame), "air_bytes": len(frame), "ok": bool(ok)})
+            ev.update(radio=self._radio({"sf": sf} if sf else None), frame={"class": classify(frame), "air_bytes": len(frame), "ok": bool(ok)})
         return ev
 
     def noise(self, dbm):

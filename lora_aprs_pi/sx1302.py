@@ -224,18 +224,20 @@ class SX1302:
     def rssi_now(self):
         return None                              # the SX1302 has no idle-channel reading
 
-    def transmit(self, payload, chip_dbm=None):
-        """Send one packet on the main frequency and SF; returns seconds on air.
+    def transmit(self, payload, chip_dbm=None, sf=None):
+        """Send one packet on the main frequency; returns seconds on air. sf: send on this SF
+        instead of the setting (the digipeater repeats on the SF a packet was heard on).
         The concentrator doesn't listen while it sends, as with any half-duplex radio."""
         if not 0 < len(payload) <= 255:
             raise RadioError("packet must be 1 to 255 bytes")
         s = self.settings
         power = s["chip_dbm"] if chip_dbm is None else min(chip_dbm, s["chip_dbm"])
         freq = int(round(float(s["freq_mhz"]) * 1e6))
-        expect = airtime_s(len(payload), int(s["sf"]), float(s["bw_khz"]), int(s["cr"]), int(s["preamble"]))
+        sf = int(sf or s["sf"])
+        expect = airtime_s(len(payload), sf, float(s["bw_khz"]), int(s["cr"]), int(s["preamble"]))
         while not self.replies.empty():          # a late reply from a timed-out send
             self.replies.get_nowait()
-        line = "TX %d %d %d %d %d %d %s\n" % (freq, int(s["sf"]), int(float(s["bw_khz"])), int(s["cr"]),
+        line = "TX %d %d %d %d %d %d %s\n" % (freq, sf, int(float(s["bw_khz"])), int(s["cr"]),
                                              int(power), int(s["preamble"]), bytes(payload).hex().upper())
         try:
             self.proc.stdin.write(line)

@@ -316,7 +316,10 @@ has and the RAK2287 does not.
 
 Things to know:
 
-- **The SF setting is the transmit SF.** Reception is always SF5-SF12.
+- **The SF setting is the SF for beacons and status messages.** Reception is
+  always SF5-SF12, and the digipeater repeats each packet on the SF it was
+  heard on (an SF7 car is repeated at SF7, an SF12 balloon at SF12), on the
+  main frequency.
 - **Extra channels:** `radio.rx_extra_mhz` in the settings file takes up to 7
   more frequencies (each SF5-SF12), within 0.7 MHz of the main frequency, e.g.
   `[433.9]`. The main channel sits 200 kHz below the radio's centre.

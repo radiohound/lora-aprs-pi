@@ -53,10 +53,11 @@ class SimRadio:
     def rssi_now(self):
         return round(random.gauss(-112, 2), 1)
 
-    def transmit(self, payload, chip_dbm=None):
+    def transmit(self, payload, chip_dbm=None, sf=None):
         s = self.settings
         self.sent_power.append(s["chip_dbm"] if chip_dbm is None else min(chip_dbm, s["chip_dbm"]))
-        t = airtime_s(len(payload), int(s["sf"]), float(s["bw_khz"]), int(s["cr"]), int(s["preamble"]))
+        self.sent_sf = getattr(self, "sent_sf", []) + [int(sf or s["sf"])]
+        t = airtime_s(len(payload), int(sf or s["sf"]), float(s["bw_khz"]), int(s["cr"]), int(s["preamble"]))
         self.sent.append(bytes(payload))
         return t
 
