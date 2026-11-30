@@ -1,0 +1,49 @@
+diff -ru a/libloragw/src/loragw_hal.c b/libloragw/src/loragw_hal.c
+--- a/libloragw/src/loragw_hal.c
++++ b/libloragw/src/loragw_hal.c
+@@ -1098,8 +1098,10 @@
+             ts_addr = I2C_PORT_TEMP_SENSOR[i];
+             err = i2c_linuxdev_open(I2C_DEVICE, ts_addr, &ts_fd);
+             if (err != LGW_I2C_SUCCESS) {
+-                printf("ERROR: failed to open I2C for temperature sensor on port 0x%02X\n", ts_addr);
+-                return LGW_HAL_ERROR;
++                printf("INFO: cannot open %s, so no temperature sensor\n", I2C_DEVICE);
++                ts_fd = -1;
++                i = sizeof I2C_PORT_TEMP_SENSOR;
++                break;
+             }
+ 
+             err = stts751_configure(ts_fd, ts_addr);
+@@ -1113,8 +1115,9 @@
+             }
+         }
+         if (i == sizeof I2C_PORT_TEMP_SENSOR) {
+-            printf("ERROR: no temperature sensor found.\n");
+-            return LGW_HAL_ERROR;
++            /* RAK2287 and other boards have no STTS751: carry on without RSSI temperature compensation */
++            printf("INFO: no temperature sensor found, using a fixed 25 C for RSSI compensation\n");
++            ts_fd = -1;
+         }
+ 
+         /* Configure ADC AD338R for full duplex (CN490 reference design) */
+@@ -1223,7 +1226,7 @@
+ 
+     if (CONTEXT_COM_TYPE == LGW_COM_SPI) {
+         DEBUG_MSG("INFO: Closing I2C for temperature sensor\n");
+-        x = i2c_linuxdev_close(ts_fd);
++        x = (ts_fd >= 0) ? i2c_linuxdev_close(ts_fd) : 0;
+         if (x != 0) {
+             printf("ERROR: failed to close I2C temperature sensor device (err=%i)\n", x);
+             err = LGW_HAL_ERROR;
+@@ -1597,6 +1600,11 @@
+ 
+     switch (CONTEXT_COM_TYPE) {
+         case LGW_COM_SPI:
++            if (ts_fd < 0) {
++                *temperature = 25.0;
++                err = LGW_HAL_SUCCESS;
++                break;
++            }
+             err = stts751_get_temperature(ts_fd, ts_addr, temperature);
+             break;
+         case LGW_COM_USB:

@@ -121,12 +121,14 @@ class Events:
                 "time": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now)) + ".%03dZ" % (ms % 1000),
                 "receiver": {"station": self.callsign, "interface": "lora-aprs-pi"}}
 
-    def _radio(self):
-        r = self.radio
+    def _radio(self, heard=None):
+        r = dict(self.radio)
+        if heard:                                    # a multi-SF receiver says what this packet used
+            r.update({k: heard[k] for k in ("freq_mhz", "bw_khz", "sf", "cr") if k in heard})
         return {"frequency_hz": int(round(r["freq_mhz"] * 1e6)), "bandwidth_hz": int(r["bw_khz"] * 1000),
                 "spreading_factor": int(r["sf"]), "coding_rate": "4/%d" % int(r["cr"])}
 
-    def rx(self, raw, rssi, snr, fo, text):
+    def rx(self, raw, rssi, snr, fo, text, heard=None):
         """The rx event for a received frame, or None when nothing is to be sent.
         raw is None for a CRC error; text is the decoded TNC2 packet (bytes) or None if unreadable."""
         local = {"rssi_dbm": int(round(rssi)), "snr_db": round(float(snr), 1), "freq_error_hz": int(fo or 0)}
@@ -141,7 +143,7 @@ class Events:
             self._crc_window = (start, n + 1)
             ev = self._head("rx")
             if ev:
-                ev.update(reception={"crc_valid": False, "radio": self._radio(), "local": local},
+                ev.update(reception={"crc_valid": False, "radio": self._radio(heard), "local": local},
                           frame={"class": "unknown", "air_bytes": 0, "plain_bytes": 0, "outcome": "crc_error"},
                           packet=None)
             return ev
@@ -150,7 +152,7 @@ class Events:
             self.parse_failed += 1
             ev = self._head("rx")
             if ev:
-                ev.update(reception={"crc_valid": True, "radio": self._radio(), "local": local},
+                ev.update(reception={"crc_valid": True, "radio": self._radio(heard), "local": local},
                           frame={"class": cls, "air_bytes": len(raw), "plain_bytes": 0, "outcome": "parse_failed"},
                           packet=None)
             return ev
@@ -159,7 +161,7 @@ class Events:
             return None                              # its sender asked for it to stay off the internet
         ev = self._head("rx")
         if ev:
-            ev.update(reception={"crc_valid": True, "radio": self._radio(), "local": local},
+            ev.update(reception={"crc_valid": True, "radio": self._radio(heard), "local": local},
                       frame={"class": cls, "air_bytes": len(raw), "plain_bytes": len(text) + 3, "outcome": "ok"},
                       packet=_packet(text))
         return ev

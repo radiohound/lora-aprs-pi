@@ -2,6 +2,7 @@
 #   make          build lacf/liblacf.so
 #   make test     build, then run every test
 #   make run      start the station in simulate mode (no radio needed)
+#   make concentrator   build concentrator/lora_conc for a RAK2287 (SX1302)
 
 CC     ?= gcc
 CFLAGS ?= -O2 -fPIC
@@ -21,7 +22,10 @@ test: lacf/liblacf.so
 run: lacf/liblacf.so
 	python3 -m lora_aprs_pi --simulate --config ./dev-config.json --port 8080
 
+concentrator:
+	$(MAKE) -C concentrator
+
 clean:
 	rm -f lacf/liblacf.so
 
-.PHONY: all test run clean
+.PHONY: all test run clean concentrator

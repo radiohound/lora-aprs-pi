@@ -288,6 +288,47 @@ The defaults are the LoRa APRS standard used in North America and Europe:
 station you want to hear must use the same frequency, SF, bandwidth and coding
 rate.
 
+## RAK2287 concentrator: SF5 to SF12 at once
+
+A RAK2287 (SX1302 LoRaWAN concentrator, 433 MHz version, on RAK's Pi HAT) can
+be used instead of an SX1262 HAT. Its big difference: every 125 kHz channel
+decodes **all spreading factors, SF5 to SF12, at the same time**. One RAK2287
+on 433.775 MHz hears SF12 balloons and fixed stations and SF7/SF9 cars side by
+side, with no switching. The heard list shows the SF of each packet, and the
+MQTT feed reports it per packet.
+
+Install with the concentrator part turned on (it fetches and builds Semtech's
+sx1302_hal, which takes a few minutes on a Pi 3):
+
+    sudo CONCENTRATOR=1 ./install.sh
+    sudo reboot
+
+Then on the setup page choose **RAK2287 SX1302 concentrator, 433 MHz** and set
+the GPS device to `/dev/serial0` (the HAT's GPS is on the Pi's serial pins; the
+installer turns off the serial login console and moves Bluetooth off the good
+UART with `dtoverlay=disable-bt`).
+
+How it works: `concentrator/lora_conc` is a small C program on Semtech's HAL
+(libloragw). The station resets the concentrator (GPIO 17), starts the program
+and talks to it over a pipe; `lora_aprs_pi/sx1302.py` is the driver. The HAL is
+patched so it starts without the temperature sensor the Semtech reference board
+has and the RAK2287 does not.
+
+Things to know:
+
+- **The SF setting is the transmit SF.** Reception is always SF5-SF12.
+- **Extra channels:** `radio.rx_extra_mhz` in the settings file takes up to 7
+  more frequencies (each SF5-SF12), within 0.7 MHz of the main frequency, e.g.
+  `[433.9]`. The main channel sits 200 kHz below the radio's centre.
+- **Bandwidth other than 125 kHz:** multi-SF needs 125 kHz, so the station then
+  listens on the single-SF channel at the set SF and bandwidth only.
+- **Transmit:** 433.05 to 434.9 MHz, from RAK's power table (-6 to 27 dBm).
+  The table is RAK's; measure the real output before relying on the top end.
+  Like any half-duplex radio it hears nothing while it transmits.
+- **No noise-floor graph:** the SX1302 has no idle-channel RSSI reading.
+- **Nothing else may use the concentrator:** stop any LoRaWAN packet forwarder
+  (`lora_pkt_fwd`, ChirpStack's concentratord) first.
+
 ## Reaching it from elsewhere
 
 - **On the same network**: `http://<pi-name>.local`, or its address (`hostname -I` on the
@@ -338,6 +379,8 @@ make run        # a pretend radio at http://localhost:8080
 | Path | What it is |
 |---|---|
 | `lora_aprs_pi/sx126x.py` | SX1262 / SX1268 radio driver (spidev + lgpio) |
+| `lora_aprs_pi/sx1302.py` | RAK2287 / SX1302 concentrator driver (runs `concentrator/lora_conc`) |
+| `concentrator/` | `lora_conc` (C, on Semtech's sx1302_hal), its Makefile and the RAK2287 HAL patch |
 | `lora_aprs_pi/hardware.py` | Board pin profiles and the power limits |
 | `lora_aprs_pi/frames.py` | Standard and LACF frames |
 | `lora_aprs_pi/lacf.py` | Python wrapper for the LACF C codec |

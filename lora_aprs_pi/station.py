@@ -149,6 +149,9 @@ class Station:
         if self.simulate:
             from .sim_radio import SimRadio
             radio = SimRadio(prof)
+        elif hardware.is_concentrator(prof):
+            from .sx1302 import SX1302
+            radio = SX1302(prof)
         else:
             from .sx126x import SX126x
             radio = SX126x(prof)
@@ -226,8 +229,12 @@ class Station:
 
     # ---- receiving ----
 
-    def _received(self, raw, rssi, snr, freq_offset=None):
+    def _received(self, raw, rssi, snr, freq_offset=None, heard=None):
+        """heard: what a multi-SF receiver (the SX1302) reports about how the packet came in -
+        its SF, bandwidth, coding rate and channel - when that can differ from the settings."""
         entry = {"dir": "rx", "rssi": rssi, "snr": snr}
+        if heard:
+            entry.update(sf=heard["sf"], bw_khz=heard["bw_khz"], freq_mhz=round(heard["freq_mhz"], 4))
         if raw is None:
             entry.update(format="-", error="CRC error (damaged packet)", text=None)
         else:
@@ -251,9 +258,10 @@ class Station:
         events = self.events
         if events:
             text = got["text"] if raw is not None else None
-            self._feed("rx", events.rx(raw, rssi, snr, freq_offset, text))
+            self._feed("rx", events.rx(raw, rssi, snr, freq_offset, text, heard))
         self._remember(entry)
-        log.info("RX %s %s (RSSI %.0f, SNR %.1f)", entry["format"], entry.get("text") or entry["error"], rssi, snr)
+        log.info("RX %s%s %s (RSSI %.0f, SNR %.1f)", entry["format"], f" SF{heard['sf']}" if heard else "",
+                 entry.get("text") or entry["error"], rssi, snr)
 
     def _own_repeat(self, entry):
         """Our own packet coming back from a digipeater: note who repeated it and, for LACF,

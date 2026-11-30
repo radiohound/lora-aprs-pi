@@ -5,6 +5,11 @@ external amplifier after the SX126x chip, so the chip itself must be set
 lower than that. Each profile gives the amplifier gain and the most the
 chip may be driven, and `chip_power()` works out the chip setting.
 
+The RAK2287 is a different kind of board: an SX1302 LoRaWAN concentrator that
+hears SF5 to SF12 at once. It is driven by concentrator/lora_conc (see
+sx1302.py), and its power comes from RAK's TX gain table, given here as
+(dBm at the connector, PA on, SX1250 power index) rows.
+
 The 33 dBm modules (E22-400M33S, E22-900M33S) have about 25 dB of gain and
 must not have the chip driven above about 8 to 9 dBm. The 30 dBm modules
 (E22-400M30S, E22-900M30S) have about 8 dB of gain and take the chip's full
@@ -26,6 +31,19 @@ PROFILES = {
         "tcxo_volts": 1.8,
         "pa_gain_db": 8, "max_chip_dbm": 22,
     },
+    "rak2287_433": {
+        "label": "RAK2287 SX1302 concentrator, 433 MHz (RAK Pi HAT) - hears SF5 to SF12 at once",
+        "driver": "sx1302",
+        "spi_bus": 0, "spi_dev": 0,
+        "reset": 17, "power_en": -1,
+        "radio": "sx1250", "single_input": True, "rssi_offset": -207.0,
+        "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
+        # RAK's EU433 table (rak_common_for_gateway, rak2287 global_conf.eu_433.json)
+        "tx_lut": [(-6, 0, 0), (-3, 0, 1), (0, 0, 2), (3, 1, 3), (6, 1, 4), (10, 1, 5), (11, 1, 6),
+                   (12, 1, 7), (13, 1, 8), (14, 1, 9), (16, 1, 10), (20, 1, 11), (23, 1, 12),
+                   (25, 1, 13), (26, 1, 14), (27, 1, 15)],
+        "pa_gain_db": 0, "max_chip_dbm": 27,
+    },
     "custom": {
         "label": "Other SX1262 / SX1268 board (enter the pins)",
         "spi_bus": 0, "spi_dev": 0, "spi_hz": 2_000_000,
@@ -40,6 +58,10 @@ DEFAULT_PROFILE = "meshadv_m33s"   # the safe choice: a 30 dBm module on it just
 PIN_KEYS = ("cs", "reset", "irq", "busy", "tx_en", "rx_en")
 CUSTOM_KEYS = PIN_KEYS + ("spi_bus", "spi_dev", "pa_gain_db", "max_chip_dbm", "tcxo_volts")
 CHIP_MIN_DBM = -9
+
+
+def is_concentrator(prof):
+    return prof.get("driver") == "sx1302"
 
 
 def resolve(radio_cfg):

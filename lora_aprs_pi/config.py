@@ -44,6 +44,7 @@ DEFAULTS = {
         "bw_khz": 125,
         "cr": 5,
         "power_dbm": 20,              # at the antenna, approximate
+        "rx_extra_mhz": [],           # concentrator only: more frequencies to listen on (SF5-SF12 each)
         "custom": {k: hardware.PROFILES["custom"][k] for k in hardware.CUSTOM_KEYS},
     },
     "digi": {
@@ -241,6 +242,16 @@ def check(cfg):
     except (TypeError, ValueError):
         errs["radio.bw_khz"] = "Choose a bandwidth"
     try:
+        extra = rd.get("rx_extra_mhz") or []
+        if isinstance(extra, str):                   # "433.900, 434.855" from a text box
+            extra = [x for x in extra.replace(";", ",").split(",") if x.strip()]
+        extra = [round(float(x), 4) for x in extra]
+        if len(extra) > 7 or any(abs(x - rd["freq_mhz"]) > 0.7 for x in extra):
+            raise ValueError
+        rd["rx_extra_mhz"] = extra
+    except (TypeError, ValueError, KeyError):
+        errs["radio.rx_extra_mhz"] = "Up to 7 frequencies in MHz, within 0.7 MHz of the main one"
+    try:
         rd["power_dbm"] = int(float(rd["power_dbm"]))
     except (TypeError, ValueError):
         errs["radio.power_dbm"] = "dBm at the antenna"
@@ -331,6 +342,7 @@ def radio_settings(cfg):
         "freq_mhz": rd["freq_mhz"], "sf": rd["sf"], "bw_khz": rd["bw_khz"], "cr": rd["cr"],
         "preamble": PREAMBLE, "sync_word": SYNC_WORD,
         "chip_dbm": hardware.chip_power(rd["power_dbm"], prof),
+        "rx_extra_mhz": list(rd.get("rx_extra_mhz") or []),
     }
 
 

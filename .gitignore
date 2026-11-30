@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 lacf/liblacf.so
 dev-config.json
+concentrator/sx1302_hal/
+concentrator/lora_conc

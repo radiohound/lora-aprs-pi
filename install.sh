@@ -1,6 +1,8 @@
 #!/bin/bash
 # Installs (or updates) LoRa APRS Pi on Raspberry Pi OS Bookworm or newer.
 #   sudo ./install.sh
+#   sudo CONCENTRATOR=1 ./install.sh    also builds the RAK2287 / SX1302 concentrator support
+#                                        and frees the Pi's serial port for the HAT's GPS
 # Your settings in /etc/lora-aprs-pi are kept when you run it again.
 set -euo pipefail
 
@@ -30,6 +32,24 @@ else
 fi
 [ -e /dev/spidev0.0 ] || REBOOT=yes
 
+if [ "${CONCENTRATOR:-0}" = 1 ]; then
+  step "Concentrator (RAK2287 / SX1302) support"
+  apt-get install -y -qq git patch >/dev/null
+  if command -v raspi-config >/dev/null; then
+    # The RAK Pi HAT's GPS is on the Pi's serial pins: no login console there, port on.
+    raspi-config nonint do_serial_cons 1
+    raspi-config nonint do_serial_hw 0
+  fi
+  BOOTCFG=/boot/firmware/config.txt
+  [ -f "$BOOTCFG" ] || BOOTCFG=/boot/config.txt
+  # Pi 3 and 4: Bluetooth takes the good UART; give it to the GPS (then /dev/serial0 is ttyAMA0).
+  if ! grep -q '^dtoverlay=disable-bt' "$BOOTCFG"; then
+    echo 'dtoverlay=disable-bt' >> "$BOOTCFG"
+    systemctl disable --now hciuart >/dev/null 2>&1 || true
+    REBOOT=yes
+  fi
+fi
+
 step "Copying the program to $DEST"
 mkdir -p "$DEST"
 rm -rf "$DEST/lora_aprs_pi"
@@ -39,6 +59,16 @@ find "$DEST" -name '__pycache__' -prune -exec rm -rf {} +
 step "Building the LACF codec"
 make -s -C "$DEST" clean all
 (cd "$DEST" && python3 -c "from lora_aprs_pi import lacf; assert lacf.available(), lacf.load_error()")
+
+if [ "${CONCENTRATOR:-0}" = 1 ]; then
+  step "Building the concentrator program (fetches Semtech's sx1302_hal; a few minutes on a Pi 3)"
+  mkdir -p "$DEST/concentrator"
+  cp "$SRC/concentrator/lora_conc.c" "$SRC/concentrator/Makefile" "$SRC/concentrator/sx1302_hal-rak2287.patch" \
+     "$DEST/concentrator/"
+  make -s -C "$DEST/concentrator" 2>&1 | grep -v -i warning || true
+  [ -x "$DEST/concentrator/lora_conc" ] || { echo "The concentrator program did not build"; exit 1; }
+  echo "Choose the RAK2287 board on the setup page, and set the GPS to /dev/serial0."
+fi
 
 step "Settings folder"
 mkdir -p "$CONF"
