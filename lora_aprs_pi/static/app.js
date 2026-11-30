@@ -460,8 +460,13 @@ async function save(form, changes, msgEl) {
     const res = await api("/api/settings", changes);
     if (res.errors && Object.keys(res.errors).length) {
       showErrors(form, res.errors);
+      // a setting with no box on this form can't be marked, so its message is shown here
+      const unmarked = Object.entries(res.errors)
+        .filter(([name]) => !form.querySelector(`[name="${name}"]`)).map(([, msg]) => msg);
       msgEl.className = "save-msg bad";
-      msgEl.textContent = "Some settings need fixing; see the marked fields.";
+      msgEl.textContent = unmarked.length < Object.keys(res.errors).length
+        ? ["Some settings need fixing; see the marked fields.", ...unmarked].join(" ")
+        : ["Not saved.", ...unmarked].join(" ");
       return false;
     }
     msgEl.textContent = "Saved. The radio picks up changes right away.";

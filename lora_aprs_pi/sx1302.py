@@ -12,9 +12,12 @@ the SF it transmits on.
 
 Channel plan: radio 0 is tuned IF_OFFSET_HZ above the LoRa APRS frequency, so
 the main channel sits off the radio's centre (away from its DC point). Extra
-channels (radio.rx_extra_mhz) must be within about 0.7 MHz of that centre.
+channels (radio.rx_extra_mhz) must be within MAX_IF_HZ of that centre, which is
+from 0.5375 MHz below to 0.9375 MHz above the main frequency.
 With a bandwidth other than 125 kHz the multi-SF channels can't be used, and
-the single-SF "LoRa service" channel listens on the set SF and bandwidth only.
+the single-SF "LoRa service" channel listens on the set SF and bandwidth only;
+extra channels are then left out, so every packet heard has the set bandwidth
+and the digipeater never repeats one with a different bandwidth.
 """
 
 import logging
@@ -44,6 +47,12 @@ def helper_path():
     return None
 
 
+def extra_range_mhz(freq_mhz, prof):
+    """The lowest and highest extra channel that fits with this main frequency."""
+    center = int(round(float(freq_mhz) * 1e6)) + int(prof.get("if_offset_hz", IF_OFFSET_HZ))
+    return (center - MAX_IF_HZ) / 1e6, (center + MAX_IF_HZ) / 1e6
+
+
 def channel_plan(settings, prof):
     """The radio centre and channels for these settings: (center_hz, [multi-SF channel Hz], std or None).
 
@@ -55,18 +64,18 @@ def channel_plan(settings, prof):
     extra = [int(round(float(f) * 1e6)) for f in settings.get("rx_extra_mhz") or []]
     chans, std = [], None
     if bw == 125:
-        chans.append(main)
+        for f in [main] + extra:
+            if f not in chans:
+                chans.append(f)
     else:
         std = (main, int(settings["sf"]), int(bw))
-    for f in extra:
-        if f not in chans:
-            chans.append(f)
     if len(chans) > 8:
         raise RadioError("the concentrator has 8 multi-SF channels; too many extra channels")
     for f in chans + ([std[0]] if std else []):
         if abs(f - center) > MAX_IF_HZ:
-            raise RadioError(f"{f / 1e6:.4f} MHz is too far from the radio centre ({center / 1e6:.4f} MHz); "
-                             "keep extra channels within 0.7 MHz of the main frequency")
+            low, high = extra_range_mhz(settings["freq_mhz"], prof)
+            raise RadioError(f"{f / 1e6:.4f} MHz doesn't fit: with the main frequency at {main / 1e6:.4f} MHz, "
+                             f"extra channels must be from {low:.4f} to {high:.4f} MHz")
     return center, chans, std
 
 
@@ -149,6 +158,8 @@ class SX1302:
             self.close()
             raise RadioError(f"the concentrator did not start: {rest}" + self._why())
         self.eui = rest.strip()
+        if std and settings.get("rx_extra_mhz"):
+            log.warning("extra channels are not used: they need 125 kHz bandwidth")
         what = ", ".join(f"{c / 1e6:.4f}" for c in chans)
         if chans:
             log.info("concentrator %s ready: SF%d-SF%d on %s MHz (radio centre %.4f MHz)", self.eui,

@@ -2,10 +2,13 @@
 
 import copy
 import json
+import math
 import os
 import re
 
 from . import hardware
+from .sx126x import RadioError
+from .sx1302 import channel_plan
 
 DEFAULT_PATH = "/etc/lora-aprs-pi/config.json"
 
@@ -138,6 +141,32 @@ def update(cfg, changes):
     return new, check(new)
 
 
+def _check_extra_channels(rd, errs):
+    """radio.rx_extra_mhz. Only a concentrator uses it, and the web page has no box for it,
+    so with another board it never stops a save."""
+    prof = hardware.PROFILES.get(str(rd["profile"]), {})
+    used = hardware.is_concentrator(prof)
+    try:
+        extra = rd.get("rx_extra_mhz") or []
+        if isinstance(extra, str):                   # "433.900, 434.855" from a text box
+            extra = [x for x in extra.replace(";", ",").split(",") if x.strip()]
+        extra = [round(float(x), 4) for x in extra]
+        if len(extra) > 7 or not all(math.isfinite(x) for x in extra):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        if used:
+            errs["radio.rx_extra_mhz"] = "radio.rx_extra_mhz: up to 7 frequencies in MHz"
+        else:
+            rd["rx_extra_mhz"] = []                  # unreadable: drop it
+        return
+    rd["rx_extra_mhz"] = extra
+    if used and not any(k in errs for k in ("radio.freq_mhz", "radio.sf", "radio.bw_khz")):
+        try:
+            channel_plan(rd, prof)                   # the driver's own rule, so the two can't disagree
+        except RadioError as exc:
+            errs["radio.rx_extra_mhz"] = f"radio.rx_extra_mhz: {exc}"
+
+
 def check(cfg):
     """Problems with the settings, as {field: message}. Empty when all is well."""
     errs = {}
@@ -241,16 +270,7 @@ def check(cfg):
             rd["bw_khz"] = int(rd["bw_khz"])
     except (TypeError, ValueError):
         errs["radio.bw_khz"] = "Choose a bandwidth"
-    try:
-        extra = rd.get("rx_extra_mhz") or []
-        if isinstance(extra, str):                   # "433.900, 434.855" from a text box
-            extra = [x for x in extra.replace(";", ",").split(",") if x.strip()]
-        extra = [round(float(x), 4) for x in extra]
-        if len(extra) > 7 or any(abs(x - rd["freq_mhz"]) > 0.7 for x in extra):
-            raise ValueError
-        rd["rx_extra_mhz"] = extra
-    except (TypeError, ValueError, KeyError):
-        errs["radio.rx_extra_mhz"] = "Up to 7 frequencies in MHz, within 0.7 MHz of the main one"
+    _check_extra_channels(rd, errs)
     try:
         rd["power_dbm"] = int(float(rd["power_dbm"]))
     except (TypeError, ValueError):

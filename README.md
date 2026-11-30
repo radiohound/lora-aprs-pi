@@ -321,10 +321,12 @@ Things to know:
   heard on (an SF7 car is repeated at SF7, an SF12 balloon at SF12), on the
   main frequency.
 - **Extra channels:** `radio.rx_extra_mhz` in the settings file takes up to 7
-  more frequencies (each SF5-SF12), within 0.7 MHz of the main frequency, e.g.
-  `[433.9]`. The main channel sits 200 kHz below the radio's centre.
+  more frequencies (each SF5-SF12), from 0.5375 MHz below to 0.9375 MHz above
+  the main frequency, e.g. `[433.9]`. (The main channel sits 200 kHz below the
+  radio's centre.) Other boards ignore this setting.
 - **Bandwidth other than 125 kHz:** multi-SF needs 125 kHz, so the station then
-  listens on the single-SF channel at the set SF and bandwidth only.
+  listens on the single-SF channel at the set SF and bandwidth only. Extra
+  channels are not used.
 - **Transmit:** 433.05 to 434.9 MHz, from RAK's power table (-6 to 27 dBm).
   The table is RAK's; measure the real output before relying on the top end.
   Like any half-duplex radio it hears nothing while it transmits.

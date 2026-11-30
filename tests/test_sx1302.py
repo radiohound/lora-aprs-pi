@@ -1,9 +1,10 @@
+import copy
 import os
 import tempfile
 import time
 import unittest
 
-from lora_aprs_pi import hardware
+from lora_aprs_pi import config, hardware
 from lora_aprs_pi.sx126x import RadioError
 from lora_aprs_pi.sx1302 import SX1302, channel_plan
 
@@ -48,10 +49,47 @@ class ChannelPlanTest(unittest.TestCase):
         with self.assertRaises(RadioError):
             channel_plan(settings(rx_extra_mhz=[434.855]), self.prof)
 
+    def test_wide_bandwidth_leaves_out_extra_channels(self):
+        _, chans, std = channel_plan(settings(bw_khz=250, sf=9, rx_extra_mhz=[433.9, 439.0]), self.prof)
+        self.assertEqual(chans, [])
+        self.assertEqual(std, (433_775_000, 9, 250))
+
     def test_wide_bandwidth_uses_single_sf_channel(self):
         _, chans, std = channel_plan(settings(bw_khz=250, sf=9), self.prof)
         self.assertEqual(chans, [])
         self.assertEqual(std, (433_775_000, 9, 250))
+
+
+class ExtraChannelSettingsTest(unittest.TestCase):
+    def _errors(self, **radio):
+        cfg = copy.deepcopy(config.DEFAULTS)
+        cfg["radio"].update(radio)
+        return config.check(cfg), cfg["radio"]
+
+    def test_check_and_driver_agree_at_the_edges(self):
+        prof = hardware.PROFILES["rak2287_433"]
+        for extra, ok in ((433.2374, False), (433.2375, True), (434.7125, True), (434.7126, False),
+                          (433.175, False), (433.2, False), (434.6, True)):
+            errs, rd = self._errors(profile="rak2287_433", rx_extra_mhz=[extra])
+            self.assertEqual("radio.rx_extra_mhz" not in errs, ok, extra)
+            if ok:
+                channel_plan(settings(rx_extra_mhz=rd["rx_extra_mhz"]), prof)
+
+    def test_unusable_values_rejected(self):
+        for bad in (["nan"], ["inf"], ["x"], 5, [433.9] * 8):
+            errs, _ = self._errors(profile="rak2287_433", rx_extra_mhz=bad)
+            self.assertIn("radio.rx_extra_mhz", errs, bad)
+
+    def test_other_boards_are_never_blocked(self):
+        for left_over in ([433.9], ["nan"], "junk", 5):
+            errs, rd = self._errors(profile="meshadv_m33s", freq_mhz=439.9125, rx_extra_mhz=left_over)
+            self.assertEqual(errs, {}, left_over)
+        self.assertEqual(self._errors(profile="meshadv_m33s", rx_extra_mhz=[433.9])[1]["rx_extra_mhz"], [433.9])
+        self.assertEqual(self._errors(profile="meshadv_m33s", rx_extra_mhz=["nan"])[1]["rx_extra_mhz"], [])
+
+    def test_wide_bandwidth_does_not_check_unused_channels(self):
+        errs, _ = self._errors(profile="rak2287_433", bw_khz=250, rx_extra_mhz=[433.0])
+        self.assertEqual(errs, {})
 
 
 class DriverTest(unittest.TestCase):
