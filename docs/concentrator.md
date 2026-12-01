@@ -149,9 +149,9 @@ December 2026:
 
 The overnight run was made before the later changes to power levels, error
 reporting, MQTT and the service file. With those changes installed, a run of
-about 44 minutes had no program restart and no logged errors or warnings, with
-SF7 and SF12 packets received and repeated. The radio restarted only when
-settings were saved.
+more than 6 hours (142 packets received, 101 repeated) had no program restart
+and no logged errors or warnings, with SF7 and SF12 packets received and
+repeated. The radio restarted only when settings were saved.
 
 **Not tried:** SF5, SF6, SF8 to SF11; packets on different SFs arriving at the
 same moment; the wide-area digipeater mode; 250 and 500 kHz; extra channels;
