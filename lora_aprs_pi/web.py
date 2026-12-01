@@ -115,7 +115,9 @@ class Handler(BaseHTTPRequestHandler):
                     # the passcode for the station's own saved callsign only
                     "auto_passcode": igate.passcode(call) if call != "N0CALL" else None,
                     "profiles": {k: {"label": p["label"], "pa_gain_db": p["pa_gain_db"],
-                                     "max_chip_dbm": p["max_chip_dbm"]} for k, p in hardware.PROFILES.items()},
+                                     "max_chip_dbm": p["max_chip_dbm"],
+                                     "power_levels": hardware.power_levels(p)}
+                                 for k, p in hardware.PROFILES.items()},
                     "symbols": config.SYMBOLS,
                     "serial_ports": gps.serial_ports()}})
             if url.path == "/api/wifi":

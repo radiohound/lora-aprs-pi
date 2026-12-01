@@ -1,10 +1,11 @@
 import copy
 import os
 import tempfile
+import threading
 import time
 import unittest
 
-from lora_aprs_pi import config, hardware
+from lora_aprs_pi import config, hardware, power
 from lora_aprs_pi.sx126x import RadioError
 from lora_aprs_pi.sx1302 import SX1302, channel_plan
 
@@ -92,6 +93,48 @@ class ExtraChannelSettingsTest(unittest.TestCase):
         self.assertEqual(errs, {})
 
 
+class PowerAndBandwidthTest(unittest.TestCase):
+    prof = hardware.PROFILES["rak2287_433"]
+
+    def test_only_table_levels(self):
+        for asked, sent in ((-20, -6), (2, 0), (19, 16), (20, 20), (22, 20), (24, 23), (40, 27)):
+            self.assertEqual(hardware.chip_power(asked, self.prof), sent, asked)
+
+    def test_other_boards_keep_1_db_steps(self):
+        prof = hardware.PROFILES["meshadv_m30s"]
+        self.assertIsNone(hardware.power_levels(prof))
+        self.assertEqual(hardware.chip_power(27, prof), 19)
+
+    def _after_report(self, ap, margin):
+        ap.sent("info", "lacf", "WIDE1-1")
+        ap.report("info", "N0DIGI", -137 + margin, margin - 20, 12, 125)
+        return ap.next_level(-9, hardware.power_levels(self.prof))
+
+    def test_auto_power_moves_between_real_levels(self):
+        ap = power.AutoPower(22)                                     # set to 22: the board sends 20
+        self.assertEqual(ap.next_level(-9, hardware.power_levels(self.prof)), 20)
+        self.assertEqual(self._after_report(ap, 20), 16)             # 2 down: 18 isn't a level
+        self.assertEqual(self._after_report(ap, 9), 20)              # 3 up: 19 isn't, so 20 and not 16
+        self.assertEqual(self._after_report(ap, 2), 20)              # never above the setting
+
+    def test_status_shows_the_level_sent(self):
+        from lora_aprs_pi.station import Station
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            self.assertEqual(st.change_settings({"radio": {"profile": "rak2287_433", "power_dbm": 22}}), {})
+            s = st.status()
+            self.assertEqual(s["radio"]["antenna_dbm"], 20)
+            self.assertEqual((s["beacon"]["auto_power"]["level_dbm"], s["beacon"]["auto_power"]["max_dbm"]), (20, 20))
+
+    def test_62_5_khz_refused_for_the_concentrator_only(self):
+        for profile, refused in (("rak2287_433", True), ("meshadv_m33s", False)):
+            cfg = copy.deepcopy(config.DEFAULTS)
+            cfg["radio"].update(profile=profile, bw_khz=62.5)
+            self.assertEqual("radio.bw_khz" in config.check(cfg), refused, profile)
+        with self.assertRaises(RadioError):
+            channel_plan(settings(bw_khz=62.5), self.prof)
+
+
 class DriverTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -104,7 +147,8 @@ class DriverTest(unittest.TestCase):
     def tearDown(self):
         self.radio.close()
         os.environ.pop("FAKE_CONC_ARGS", None)
-        os.environ.pop("FAKE_CONC_FAIL", None)
+        for name in ("FAKE_CONC_FAIL", "FAKE_CONC_CRASH", "FAKE_CONC_BADLINES"):
+            os.environ.pop(name, None)
         self.tmp.cleanup()
 
     def _poll(self, n):
@@ -148,6 +192,41 @@ class DriverTest(unittest.TestCase):
         with self.assertRaises(RadioError) as cm:
             self.radio.begin(settings())
         self.assertIn("could not start", str(cm.exception))
+
+    def test_exit_without_a_reason_is_reported_at_once(self):
+        os.environ["FAKE_CONC_CRASH"] = "1"
+        started = time.monotonic()
+        with self.assertRaises(RadioError) as cm:
+            self.radio.begin(settings())
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertIn("exited with code 3", str(cm.exception))
+        self.assertIn("something broke in the HAL", str(cm.exception))
+
+    def test_restart_is_not_upset_by_the_old_run(self):
+        for _ in range(5):
+            self.radio.close()
+            self.radio.gpio = self.gpio                              # close() lets go of the pins
+            self.radio.begin(settings())
+        self.assertEqual(len(self._poll(3)), 3)
+
+    def test_bad_lines_do_not_stop_reception_and_hal_errors_are_logged(self):
+        os.environ["FAKE_CONC_BADLINES"] = "1"
+        with self.assertLogs("sx1302", level="WARNING") as logs:
+            self.radio.begin(settings())
+            got = self._poll(3)
+            time.sleep(0.3)
+        self.assertEqual([g[4]["sf"] for g in got], [12, 7, 9])
+        self.assertEqual(sum("unreadable line" in m for m in logs.output), 3)
+        self.assertEqual(sum("hal: ERROR: SPI read failed" in m for m in logs.output), 1)   # not five
+
+    def test_lost_output_raises_on_poll(self):
+        self.radio.begin(settings())
+        self._poll(3)
+        real = self.radio._threads[0]
+        self.radio._threads[0] = threading.Thread(target=lambda: None)   # a reader that has ended
+        with self.assertRaises(RadioError):
+            self.radio.poll()
+        self.radio._threads[0] = real
 
     def test_stopped_program_raises_on_poll(self):
         self.radio.begin(settings())

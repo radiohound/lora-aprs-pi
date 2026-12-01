@@ -310,6 +310,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     proto = fdopen(fd, "w");
+    setvbuf(stdout, NULL, _IOLBF, 0);   /* stdout is now a pipe: send each HAL message at once */
 
     const char *spi = "/dev/spidev0.0";
     const char *lut_text = "-6:0:0,-3:0:1,0:0:2,3:1:3,6:1:4,10:1:5,11:1:6,12:1:7,13:1:8,14:1:9,"

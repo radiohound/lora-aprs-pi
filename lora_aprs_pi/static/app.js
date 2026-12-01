@@ -445,6 +445,13 @@ function boardChanged() {
   const gain = $("#profiles").value === "custom" ? Number($("[name='radio.custom.pa_gain_db']").value) : p.pa_gain_db;
   const maxChip = $("#profiles").value === "custom" ? Number($("[name='radio.custom.max_chip_dbm']").value) : p.max_chip_dbm;
   const chip = Math.max(-9, Math.min(maxChip, Math.round(want - gain)));
+  if (p.power_levels) {
+    const below = p.power_levels.filter((x) => x <= Math.trunc(want));
+    const sent = below.length ? Math.max(...below) : Math.min(...p.power_levels);
+    $("#power-hint").textContent = `This board has fixed power levels (${p.power_levels.join(", ")} dBm). `
+      + `It will send at about ${sent} dBm.`;
+    return;
+  }
   $("#power-hint").textContent =
     `The chip will be set to ${chip} dBm, about ${chip + gain} dBm at the antenna. This board goes up to about ${maxChip + gain} dBm.`;
 }

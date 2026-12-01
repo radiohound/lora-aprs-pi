@@ -490,7 +490,8 @@ class Station:
         if bc["auto_reduce_power"]:
             prof, _ = config.radio_settings(cfg)
             self.auto_power.set_max(cfg["radio"]["power_dbm"])
-            level = self.auto_power.next_level(hardware.antenna_power(hardware.CHIP_MIN_DBM, prof))
+            level = self.auto_power.next_level(hardware.antenna_power(hardware.CHIP_MIN_DBM, prof),
+                                               hardware.power_levels(prof))
             chip = hardware.chip_power(level, prof)
         on_air = self.radio.transmit(frame, chip)
         if self.events:
@@ -628,6 +629,10 @@ class Station:
         with self.lock:
             cfg = self.cfg
             prof, rs = config.radio_settings(cfg)
+            auto_level, auto_max = self.auto_power.level, cfg["radio"]["power_dbm"]
+            if hardware.power_levels(prof):         # show what the board really sends
+                auto_level, auto_max = (hardware.antenna_power(hardware.chip_power(x, prof), prof)
+                                        for x in (auto_level, auto_max))
             gps, reader = None, self.gps
             if reader:
                 gps = reader.fix()
@@ -656,8 +661,8 @@ class Station:
                     "status": {"text": cfg["beacon"]["status_text"], "last": self.last_status,
                                "next_in_s": max(0, round(self.aprs_status_due - time.time()))
                                if cfg["beacon"]["status_text"] and cfg["beacon"]["enabled"] else None},
-                    "auto_power": {"on": cfg["beacon"]["auto_reduce_power"], "level_dbm": self.auto_power.level,
-                                   "max_dbm": cfg["radio"]["power_dbm"], "note": self.auto_power.note},
+                    "auto_power": {"on": cfg["beacon"]["auto_reduce_power"], "level_dbm": auto_level,
+                                   "max_dbm": auto_max, "note": self.auto_power.note},
                 },
                 "counts": dict(self.counts),
                 "digi": {"mode": cfg["digi"]["mode"], "waiting": len(self.digi_jobs)},

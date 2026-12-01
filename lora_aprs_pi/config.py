@@ -268,6 +268,8 @@ def check(cfg):
             raise ValueError
         if rd["bw_khz"].is_integer():
             rd["bw_khz"] = int(rd["bw_khz"])
+        elif hardware.is_concentrator(hardware.PROFILES.get(str(rd["profile"]), {})):
+            errs["radio.bw_khz"] = "This board can't do 62.5 kHz: choose 125, 250 or 500"
     except (TypeError, ValueError):
         errs["radio.bw_khz"] = "Choose a bandwidth"
     _check_extra_channels(rd, errs)

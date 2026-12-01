@@ -327,11 +327,15 @@ Things to know:
   more frequencies (each SF5-SF12), from 0.5375 MHz below to 0.9375 MHz above
   the main frequency, e.g. `[433.9]`. (The main channel sits 200 kHz below the
   radio's centre.) Other boards ignore this setting.
+- **Bandwidth:** 125, 250 or 500 kHz (not 62.5).
 - **Bandwidth other than 125 kHz:** multi-SF needs 125 kHz, so the station then
   listens on the single-SF channel at the set SF and bandwidth only. Extra
   channels are not used.
 - **Transmit:** 433.05 to 434.9 MHz, from RAK's power table (-6 to 27 dBm).
-  The table is RAK's; measure the real output before relying on the top end.
+  The board has fixed levels: -6, -3, 0, 3, 6, 10, 11, 12, 13, 14, 16, 20, 23,
+  25, 26 and 27 dBm. A setting in between is sent at the level below, and the
+  page shows the level sent. The table is RAK's; measure the real output before
+  relying on the top end.
   Like any half-duplex radio it hears nothing while it transmits.
 - **No noise-floor graph:** the SX1302 has no idle-channel RSSI reading.
 - **Nothing else may use the concentrator:** stop any LoRaWAN packet forwarder

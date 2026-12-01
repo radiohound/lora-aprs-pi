@@ -80,10 +80,27 @@ def resolve(radio_cfg):
     return prof
 
 
+def table_level(want, levels):
+    """The strongest of a board's fixed levels not above the wanted one, or the weakest level.
+    (lora_conc picks from the gain table by the same rule.)"""
+    below = [x for x in levels if x <= want]
+    return max(below) if below else min(levels)
+
+
+def power_levels(prof):
+    """For a board with a TX gain table: the antenna powers (dBm) it can send, lowest first.
+    None for a board that can be set in 1 dB steps."""
+    lut = prof.get("tx_lut")
+    return sorted(row[0] + prof["pa_gain_db"] for row in lut) if lut else None
+
+
 def chip_power(antenna_dbm, prof):
     """Chip setting (dBm) for the wanted antenna power, kept inside the safe range."""
     want = round(antenna_dbm - prof["pa_gain_db"])
-    return int(max(CHIP_MIN_DBM, min(prof["max_chip_dbm"], want)))
+    chip = int(max(CHIP_MIN_DBM, min(prof["max_chip_dbm"], want)))
+    if prof.get("tx_lut"):
+        chip = table_level(chip, [row[0] for row in prof["tx_lut"]])
+    return chip
 
 
 def antenna_power(chip_dbm, prof):

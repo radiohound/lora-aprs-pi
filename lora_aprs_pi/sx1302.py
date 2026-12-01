@@ -23,6 +23,7 @@ and the digipeater never repeats one with a different bandwidth.
 import logging
 import os
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -34,6 +35,7 @@ log = logging.getLogger("sx1302")
 IF_OFFSET_HZ = 200_000
 MAX_IF_HZ = 800_000 - 62_500          # radio bandwidth / 2 minus half a 125 kHz channel
 READY_TIMEOUT_S = 20
+HAL_REPEAT_S = 60                     # the same HAL error or warning is logged this often at most
 HELPER_NAMES = ("lora_conc",)
 
 
@@ -61,6 +63,8 @@ def channel_plan(settings, prof):
     main = int(round(float(settings["freq_mhz"]) * 1e6))
     center = main + int(prof.get("if_offset_hz", IF_OFFSET_HZ))
     bw = float(settings["bw_khz"])
+    if bw not in (125, 250, 500):
+        raise RadioError(f"the concentrator can't do {bw:g} kHz bandwidth; choose 125, 250 or 500")
     extra = [int(round(float(f) * 1e6)) for f in settings.get("rx_extra_mhz") or []]
     chans, std = [], None
     if bw == 125:
@@ -93,6 +97,7 @@ class SX1302:
         self.replies = queue.Queue()
         self.last_err = None
         self.stderr_tail = []
+        self._hal_logged = {}
         self.eui = None
         self._threads = []
 
@@ -144,9 +149,12 @@ class SX1302:
         self.reset()
         log.info("starting %s %s", exe, " ".join(args))
         self.proc = subprocess.Popen([exe] + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE, text=True, bufsize=1)
-        self._threads = [threading.Thread(target=self._read_out, daemon=True, name="conc-out"),
-                         threading.Thread(target=self._read_err, daemon=True, name="conc-err")]
+                                     stderr=subprocess.PIPE, text=True, errors="replace", bufsize=1)
+        # each reader gets this run's pipe and queues, so an old one can't post into a new run's
+        self._threads = [threading.Thread(target=self._read_out, daemon=True, name="conc-out",
+                                          args=(self.proc, self.rx, self.replies)),
+                         threading.Thread(target=self._read_err, daemon=True, name="conc-err",
+                                          args=(self.proc, self.stderr_tail))]
         for t in self._threads:
             t.start()
         try:
@@ -154,6 +162,15 @@ class SX1302:
         except queue.Empty:
             self.close()
             raise RadioError("the concentrator did not start in time" + self._why())
+        if kind == "EOF":                        # it ended without saying why
+            try:
+                code = self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                code = None
+            self._threads[1].join(timeout=1)     # let its last messages arrive
+            self.close()
+            how = "closed its output" if code is None else f"exited with code {code}"
+            raise RadioError(f"the concentrator did not start: the program {how}" + self._why())
         if kind != "READY":
             self.close()
             raise RadioError(f"the concentrator did not start: {rest}" + self._why())
@@ -178,30 +195,56 @@ class SX1302:
 
     # ---- the helper's output ----
 
-    def _read_out(self):
-        proc = self.proc
-        for line in proc.stdout:
-            kind, _, rest = line.strip().partition(" ")
-            if kind == "RX":
-                got = self._parse_rx(rest)
-                if got:
-                    try:
-                        self.rx.put_nowait(got)
-                    except queue.Full:
-                        log.warning("receive queue full; a packet was dropped")
-            elif kind in ("READY", "TXDONE", "TXERR"):
-                self.replies.put((kind, rest))
-            elif kind == "ERR":
-                self.last_err = rest
-                self.replies.put((kind, rest))
-                log.error("concentrator: %s", rest)
+    def _read_out(self, proc, rx, replies):
+        try:
+            for line in proc.stdout:
+                try:
+                    self._out_line(line, rx, replies)
+                except Exception:                # one bad line must not end reception
+                    log.warning("unreadable line from the concentrator program: %r", line[:200], exc_info=True)
+        finally:
+            replies.put(("EOF", "the concentrator program stopped"))
 
-    def _read_err(self):
-        for line in self.proc.stderr:
+    def _out_line(self, line, rx, replies):
+        kind, _, rest = line.strip().partition(" ")
+        if kind == "RX":
+            got = self._parse_rx(rest)
+            if got is None:
+                raise ValueError("wrong number of fields")
+            try:
+                rx.put_nowait(got)
+            except queue.Full:
+                log.warning("receive queue full; a packet was dropped")
+        elif kind in ("READY", "TXDONE", "TXERR"):
+            replies.put((kind, rest))
+        elif kind == "ERR":
+            self.last_err = rest
+            replies.put((kind, rest))
+            log.error("concentrator: %s", rest)
+
+    def _read_err(self, proc, tail):
+        for line in proc.stderr:
             line = line.rstrip()
             if line:
-                self.stderr_tail = (self.stderr_tail + [line])[-8:]
-                log.debug("hal: %s", line)
+                tail.append(line)
+                del tail[:-8]
+                self._log_hal(line)
+
+    def _log_hal(self, line):
+        """The HAL's own messages: errors and warnings go to the log, the same one not more
+        than once a minute; the rest only when debugging."""
+        if "ERROR" not in line and "WARNING" not in line:
+            log.debug("hal: %s", line)
+            return
+        key, now = re.sub(r"[0-9]+", "#", line), time.monotonic()
+        last, skipped = self._hal_logged.get(key, (None, 0))
+        if last is not None and now - last < HAL_REPEAT_S:
+            self._hal_logged[key] = (last, skipped + 1)
+            return
+        if len(self._hal_logged) > 200:
+            self._hal_logged.clear()
+        self._hal_logged[key] = (now, 0)
+        log.warning("hal: %s%s", line, f" ({skipped} more like it since the last one shown)" if skipped else "")
 
     def _why(self):
         tail = [t for t in self.stderr_tail if "ERROR" in t] or self.stderr_tail[-2:]
@@ -230,6 +273,8 @@ class SX1302:
         if self.proc is None or self.proc.poll() is not None:
             raise RadioError("the concentrator program stopped" +
                              (f": {self.last_err}" if self.last_err else self._why()))
+        if not self._threads[0].is_alive():      # running, but nothing it hears would reach us
+            raise RadioError("lost the output of the concentrator program" + self._why())
         return None
 
     def rssi_now(self):

@@ -11,6 +11,9 @@ needs at this spreading factor:
   margin < 10 dB       up, by the shortfall plus 2 dB (at most 6 dB at a time)
   no report for 2 LACF beacons in a row: straight back to full power
 
+A board with fixed power levels (a TX gain table) steps down to the next level
+at or below the figure worked out, and up to the next one at or above it.
+
 The power never goes above the power set on the Settings page, nor below
 10 dBm at the antenna. Only beacons sent as LACF with a path can be judged,
 since only LACF repeats carry a report; standard beacons leave it unchanged.
@@ -54,6 +57,7 @@ class AutoPower:
         self.awaiting = None           # its information field
         self.misses = 0
         self.profile_min = profile_min_dbm
+        self.levels = None             # the board's fixed power levels, when it has them
         self.state_path = state_path
         self.note = "Full power until a digipeater reports back"
         self._load()
@@ -94,6 +98,15 @@ class AutoPower:
             self.note = "Full power until a digipeater reports back"
             self._save()
 
+    def _on_board(self, level, up=False):
+        """The level the board will really send at (never above the set power)."""
+        if not self.levels:
+            return level
+        usable = [x for x in self.levels if x <= self.max_dbm] or [min(self.levels)]
+        if up:
+            return min((x for x in usable if x >= level), default=max(usable))
+        return max((x for x in usable if x <= level), default=min(usable))
+
     def floor(self):
         return min(self.max_dbm, max(FLOOR_DBM, self.profile_min))
 
@@ -109,7 +122,7 @@ class AutoPower:
             level = min(self.max_dbm, self.base + min(MAX_STEP_UP_DB, TARGET_MARGIN_DB - margin + 2))
         else:
             level = self.base
-        self.level = int(round(level))
+        self.level = self._on_board(int(round(level)), up=level > self.base)
         self.misses = 0
         if self.level < self.base:
             how = f"next beacon {self.base - self.level} dB lower"
@@ -121,8 +134,9 @@ class AutoPower:
         self._save()
         return self.level
 
-    def next_level(self, profile_min_dbm=None):
+    def next_level(self, profile_min_dbm=None, levels=None):
         """The power for the beacon about to go out (dBm at the antenna)."""
+        self.levels = levels
         if profile_min_dbm is not None:
             self.profile_min = profile_min_dbm
         if self.awaiting is not None and not self.reports:
@@ -133,7 +147,7 @@ class AutoPower:
             else:
                 self.note = "No digipeater report for the last beacon"
             self._save()
-        self.level = max(min(self.level, self.max_dbm), min(self.floor(), self.max_dbm))
+        self.level = self._on_board(max(min(self.level, self.max_dbm), min(self.floor(), self.max_dbm)))
         self.awaiting, self.reports = None, []
         return self.level
 
