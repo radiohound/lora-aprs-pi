@@ -290,56 +290,20 @@ rate.
 
 ## RAK2287 concentrator: SF5 to SF12 at once
 
-A RAK2287 (SX1302 LoRaWAN concentrator, 433 MHz version, on RAK's Pi HAT) can
-be used instead of an SX1262 HAT. Its big difference: every 125 kHz channel
-decodes **all spreading factors, SF5 to SF12, at the same time**. One RAK2287
-on 433.775 MHz hears SF12 balloons and fixed stations and SF7/SF9 cars side by
-side, with no switching. The heard list shows the SF of each packet, and the
-MQTT feed reports it per packet.
+A RAK2287 (SX1302 concentrator, 433 MHz version, on RAK's Pi HAT) can be used
+instead of an SX1262 HAT. It decodes **all spreading factors, SF5 to SF12, at the
+same time** (so far tried with SF7 and SF12), and the digipeater repeats each
+packet on the SF it was heard on. It transmits one packet at a time.
 
-Install with the concentrator part turned on (it fetches and builds Semtech's
-sx1302_hal, which takes a few minutes on a Pi 3):
+Install with the concentrator part turned on (this also turns Bluetooth off, to
+free the serial port for the HAT's GPS):
 
     sudo CONCENTRATOR=1 ./install.sh
     sudo reboot
 
-Later updates with a plain `sudo ./install.sh` rebuild the concentrator program
-too. If the build fails, the installer stops and says why.
-
-Then on the setup page choose **RAK2287 SX1302 concentrator, 433 MHz** and set
-the GPS device to `/dev/serial0` (the HAT's GPS is on the Pi's serial pins; the
-installer turns off the serial login console and moves Bluetooth off the good
-UART with `dtoverlay=disable-bt`).
-
-How it works: `concentrator/lora_conc` is a small C program on Semtech's HAL
-(libloragw). The station resets the concentrator (GPIO 17), starts the program
-and talks to it over a pipe; `lora_aprs_pi/sx1302.py` is the driver. The HAL is
-patched so it starts without the temperature sensor the Semtech reference board
-has and the RAK2287 does not.
-
-Things to know:
-
-- **The SF setting is the SF for beacons and status messages.** Reception is
-  always SF5-SF12, and the digipeater repeats each packet on the SF it was
-  heard on (an SF7 car is repeated at SF7, an SF12 balloon at SF12), on the
-  main frequency.
-- **Extra channels:** `radio.rx_extra_mhz` in the settings file takes up to 7
-  more frequencies (each SF5-SF12), from 0.5375 MHz below to 0.9375 MHz above
-  the main frequency, e.g. `[433.9]`. (The main channel sits 200 kHz below the
-  radio's centre.) Other boards ignore this setting.
-- **Bandwidth:** 125, 250 or 500 kHz (not 62.5).
-- **Bandwidth other than 125 kHz:** multi-SF needs 125 kHz, so the station then
-  listens on the single-SF channel at the set SF and bandwidth only. Extra
-  channels are not used.
-- **Transmit:** 433.05 to 434.9 MHz, from RAK's power table (-6 to 27 dBm).
-  The board has fixed levels: -6, -3, 0, 3, 6, 10, 11, 12, 13, 14, 16, 20, 23,
-  25, 26 and 27 dBm. A setting in between is sent at the level below, and the
-  page shows the level sent. The table is RAK's; measure the real output before
-  relying on the top end.
-  Like any half-duplex radio it hears nothing while it transmits.
-- **No noise-floor graph:** the SX1302 has no idle-channel RSSI reading.
-- **Nothing else may use the concentrator:** stop any LoRaWAN packet forwarder
-  (`lora_pkt_fwd`, ChirpStack's concentratord) first.
+**[The concentrator page](docs/concentrator.md)** covers setup, power levels,
+what has been tested, extra receive frequencies, troubleshooting and ideas for
+later.
 
 ## Reaching it from elsewhere
 
@@ -393,6 +357,7 @@ make run        # a pretend radio at http://localhost:8080
 | `lora_aprs_pi/sx126x.py` | SX1262 / SX1268 radio driver (spidev + lgpio) |
 | `lora_aprs_pi/sx1302.py` | RAK2287 / SX1302 concentrator driver (runs `concentrator/lora_conc`) |
 | `concentrator/` | `lora_conc` (C, on Semtech's sx1302_hal), its Makefile and the RAK2287 HAL patch |
+| `docs/concentrator.md` | The RAK2287 concentrator: setup, limits, test results and ideas |
 | `lora_aprs_pi/hardware.py` | Board pin profiles and the power limits |
 | `lora_aprs_pi/frames.py` | Standard and LACF frames |
 | `lora_aprs_pi/lacf.py` | Python wrapper for the LACF C codec |

@@ -1,0 +1,251 @@
+# RAK2287 concentrator
+
+A RAK2287 (an SX1302 LoRaWAN concentrator, 433 MHz version, on RAK's Pi HAT)
+can be used instead of an SX1262 HAT. Each of its 125 kHz channels decodes
+**all spreading factors, SF5 to SF12, at the same time**, so one station on
+433.775 MHz can hear stations using different spreading factors without being
+switched between them. It still transmits one packet at a time.
+
+This page separates what has been [tried on real hardware](#tested-on-hardware)
+from what is [only in the code](#in-the-code-not-tried-on-hardware) and what is
+[not built](#ideas-for-the-future-not-built).
+
+- [Parts](#parts)
+- [Install](#install)
+- [Set up](#set-up)
+- [How it behaves](#how-it-behaves)
+- [Tested on hardware](#tested-on-hardware)
+- [In the code, not tried on hardware](#in-the-code-not-tried-on-hardware)
+- [Known limits](#known-limits)
+- [Troubleshooting](#troubleshooting)
+- [How it works](#how-it-works)
+- [Ideas for the future (not built)](#ideas-for-the-future-not-built)
+
+## Parts
+
+- A Raspberry Pi with Raspberry Pi OS Bookworm or newer
+- A RAK2287, **433 MHz version, SPI**, on RAK's Pi HAT
+- A 433 MHz antenna. Connect it before powering up.
+- A GPS antenna, if you want to use the GPS. It has its own connector.
+- A good power supply
+
+Fit or unplug boards and antenna connectors with the power off.
+
+## Install
+
+The Pi needs an internet connection: the installer fetches Semtech's
+[sx1302_hal](https://github.com/Lora-net/sx1302_hal) (V2.1.0), patches it and
+builds it, which takes a few minutes on a Pi 3. In the `lora-aprs-pi` folder:
+
+    sudo CONCENTRATOR=1 ./install.sh
+    sudo reboot
+
+For the HAT's GPS, the installer also turns off the serial login console, turns
+the serial port on and, with `dtoverlay=disable-bt`, **turns Bluetooth off** so
+the GPS gets the Pi's better serial port. `uninstall.sh` does not undo these
+changes.
+
+**Updates:** a plain `sudo ./install.sh` also rebuilds the concentrator program.
+If the build fails, the installer stops and shows why; the full output is in
+`/opt/lora-aprs-pi/concentrator/build.log`. The old program has been removed by
+then, so fix the problem and run the installer again. If the Pi no longer uses a
+concentrator, `sudo rm -rf /opt/lora-aprs-pi/concentrator` stops the installer
+building it.
+
+A plain update does not rebuild Semtech's library. After a change to the library
+version or to `concentrator/sx1302_hal-rak2287.patch`, remove it and install
+again:
+
+    sudo rm -rf /opt/lora-aprs-pi/concentrator
+    sudo CONCENTRATOR=1 ./install.sh
+
+## Set up
+
+On the setup page:
+
+1. **Board:** choose **RAK2287 SX1302 concentrator, 433 MHz**. The default is a
+   different board, and until this is changed the page reports that the radio
+   did not answer over SPI.
+2. **Callsign:** your own.
+3. **GPS device:** `/dev/serial0`, at 9600 baud.
+4. For a first test, leave the beacon and digipeater off, so you can check
+   reception before the station transmits. The iGate and MQTT work as with other
+   boards.
+5. Save.
+
+Nothing else may use the concentrator: stop any LoRaWAN packet forwarder
+(`lora_pkt_fwd`, ChirpStack's concentratord) first.
+
+## How it behaves
+
+### Receiving
+
+- With a 125 kHz bandwidth, reception is SF5 to SF12 whatever the SF setting is.
+- The heard list shows the SF and frequency of each received packet, and the
+  MQTT feed reports them per packet.
+- Receiving uses private sync word 0x12, as LoRa APRS does, so this is not a
+  LoRaWAN gateway.
+
+### Transmitting
+
+- **The SF setting is the SF for beacons and status messages.**
+- **The digipeater repeats each packet on the SF it was heard on.** An SF7
+  packet goes out again on SF7, and an SF12 packet on SF12.
+- **Only the SF is copied.** The frequency, bandwidth and coding rate of a repeat
+  are the ones in your settings. A packet received with another coding rate is
+  repeated with yours.
+- Repeats go out on the **main frequency**, whichever channel the packet came in
+  on.
+- The same packet heard again within 30 seconds is not repeated again, even on
+  another SF or frequency.
+- The station hears nothing while it transmits. A long SF12 packet takes a few
+  seconds, so a busy digipeater spends more time unable to listen.
+
+### Power
+
+Transmitting is limited to main frequencies from 433.05 to 434.9 MHz. (The check
+is on the centre frequency; a wide signal close to an edge reaches past it.)
+
+The board has fixed power levels, from RAK's table: -6, -3, 0, 3, 6, 10, 11, 12,
+13, 14, 16, 20, 23, 25, 26 and 27 dBm. A setting in between is sent at the level
+below, and the page shows that level. A setting below -6 is sent at -6.
+Auto reduced power moves between these levels.
+
+**These figures are the table's, not measurements.** The software cannot measure
+output power. To check it, use a power meter with a suitable attenuator or load,
+rated for at least 0.5 W.
+
+### Bandwidth
+
+The choices are 125, 250 and 500 kHz (not 62.5). Receiving every SF at once needs
+125 kHz. At 250 or 500 kHz the station listens on a single channel, at the set SF
+and bandwidth only, and extra channels are not used.
+
+## Tested on hardware
+
+Tried on one Pi with a RAK2287, on 433.775 MHz at 125 kHz, in November and
+December 2026:
+
+| What | Result |
+|---|---|
+| Install and build on the Pi | Worked |
+| Receiving SF7 and SF12 with unchanged settings | Worked. The two were sent at different times. |
+| Digipeater (fill-in), SF7 and SF12 | Each repeated on the SF it was heard on |
+| Beacons | Heard and passed on by other stations |
+| iGate, MQTT | Connected and working |
+| GPS on the HAT | Worked |
+| Weaker signals | SF12 packets decoded at about -105 dBm, SNR about -9 dB. This is not the sensitivity limit. |
+| Overnight run, about 7 hours, mostly at the 27 dBm setting | No program restart and no logged errors; 140 packets received, 95 repeated |
+| Service restart and settings changes | No false errors |
+
+The overnight run was made before the later changes to power levels, error
+reporting, MQTT and the service file.
+
+**Not tried:** SF5, SF6, SF8 to SF11; packets on different SFs arriving at the
+same moment; the wide-area digipeater mode; 250 and 500 kHz; extra channels;
+measured output power or sensitivity; runs longer than a night.
+
+## In the code, not tried on hardware
+
+### Extra channels
+
+`radio.rx_extra_mhz` takes up to 7 more frequencies, each set up for SF5 to
+SF12. Automated tests cover how the channels are checked and set up, but
+**reception on an extra channel has not been tried on a radio.**
+
+The radio is tuned 200 kHz above the main frequency, and every channel has to fit
+around that point. So extra channels can be from **0.5375 MHz below to 0.9375 MHz
+above** the main frequency. With the main frequency on 433.775, that is 433.2375
+to 434.7125 MHz. How the antenna and the board's filters perform across that
+range has not been checked, and neither have channels spaced closely enough to
+overlap.
+
+**Before you turn this on:** with the digipeater on, a packet heard on an extra
+channel is repeated **on the main frequency**. That moves traffic from one
+frequency to another. There is no setting to prevent it, other than turning the
+digipeater off. The iGate also passes on packets from every channel. Check that
+your licence and local band plan allow what the station will do.
+
+There is no box for this on the setup page. Edit the settings file with the
+service stopped, keeping a copy:
+
+    sudo systemctl stop lora-aprs-pi
+    sudo cp /etc/lora-aprs-pi/config.json /etc/lora-aprs-pi/config.json.bak
+    sudo nano /etc/lora-aprs-pi/config.json
+    sudo systemctl start lora-aprs-pi
+
+In the `"radio"` section, set for example:
+
+    "rx_extra_mhz": [433.9],
+
+A hand-edited file is not checked when it is loaded. Then look at the log:
+
+    sudo journalctl -u lora-aprs-pi -n 30 --no-pager
+
+The `ready` line should list every channel, such as
+`SF5-SF12 on 433.7750, 433.9000 MHz`. A frequency that doesn't fit is reported
+there, and the radio retries every 15 seconds without receiving or transmitting
+until it is fixed. If the file is no longer valid JSON, the service will not
+start; put the copy back.
+
+Saving on the setup page keeps the extra channels. Other boards ignore them.
+
+For a first test, **leave the digipeater off.**
+
+## Known limits
+
+- One transmission at a time, and no reception while sending.
+- No noise-floor graph: the SX1302 has no idle-channel RSSI reading.
+- The MQTT status reports boosted receive gain, a setting that belongs to the
+  SX126x boards.
+- SF5 and SF6 repeats may need a longer preamble than this software sends for
+  SX126x radios to receive them. This has not been checked.
+- The installer fetches Semtech's library by its version tag, not by a fixed
+  commit, and builds it as root.
+
+## Troubleshooting
+
+To see radio problems, restarts and messages from Semtech's library:
+
+    sudo journalctl -u lora-aprs-pi --since "12 hours ago" --no-pager | grep -E "Started|Stopping|hal:|ERROR|WARNING|radio ready"
+
+- `radio ready` appears when the service starts and after a radio setting is
+  saved. One that you can't explain means the radio restarted.
+- `hal:` lines are errors and warnings from Semtech's library. The same kind is
+  shown at most once a minute. One line does not necessarily mean a fault.
+- **The radio did not answer over SPI**, naming a different HAT: the board has
+  not been changed on the setup page.
+- **The concentrator did not start:** check that the board is seated, that SPI is
+  on (reboot once after installing) and that no packet forwarder is running.
+- **The status says OK but nothing is heard:** OK does not prove the radio is
+  receiving. Send a test packet, from a few metres away or more.
+- **GPS "no fix":** give the GPS antenna a view of the sky and allow several
+  minutes.
+
+## How it works
+
+The SX1302 is run by `concentrator/lora_conc`, a small C program built on
+Semtech's library (libloragw). The station resets the concentrator (GPIO 17),
+starts the program and exchanges lines of text with it over a pipe; the protocol
+is described at the top of `concentrator/lora_conc.c`. The driver on the station
+side is `lora_aprs_pi/sx1302.py`. The library is patched
+(`concentrator/sx1302_hal-rak2287.patch`) so that it starts without the
+temperature sensor that Semtech's reference board has and the RAK2287 does not.
+
+Changing a radio setting restarts the program with the new channel plan.
+
+The automated tests use a stand-in for `lora_conc`. They do not build or test the
+C program.
+
+## Ideas for the future (not built)
+
+None of these exists yet, and none is promised.
+
+- **Extra channels on the setup page.**
+- **Rules for each channel:** receive and iGate only, repeat on the main
+  frequency, or repeat on the frequency heard.
+- **Wider coverage with the second radio.** The module has two radio chips, and
+  the code uses one. Using both could place channels farther apart. What the
+  433 MHz board and its filtering support would need checking first.
+- **Watching airtime:** more channels can bring more packets to repeat, and so
+  more time unable to listen.
