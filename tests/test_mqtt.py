@@ -225,6 +225,34 @@ class TestClient(unittest.TestCase):
 
 
 class TestStation(unittest.TestCase):
+    def test_settings_changes_and_the_connection(self):
+        import os
+        import tempfile
+        from lora_aprs_pi.station import Station
+        b = FakeBroker()
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            try:
+                self.assertEqual(st.change_settings({"station": {"callsign": "K6ATV-1"},
+                                                     "mqtt": {"enabled": True, "server": "127.0.0.1",
+                                                              "port": b.port}}), {})
+                first, events = st.mqtt, st.events
+                self.assertTrue(wait_for(lambda: first.state == "connected"))
+                with self.assertNoLogs("mqtt", level="WARNING"):
+                    # a radio change keeps the connection and reports the new radio details
+                    self.assertEqual(st.change_settings({"radio": {"sf": 9}}), {})
+                    self.assertIs(st.mqtt, first)
+                    self.assertIs(st.events, events)
+                    self.assertEqual(events.tx(b"<\xff\x01x")["radio"]["spreading_factor"], 9)
+                    # an MQTT change reconnects, with the old connection closed first
+                    self.assertEqual(st.change_settings({"mqtt": {"topic": "other"}}), {})
+                    self.assertIsNot(st.mqtt, first)
+                    self.assertFalse(first._thread.is_alive())
+                    self.assertTrue(wait_for(lambda: st.mqtt.state == "connected"))
+            finally:
+                st.stop()
+                b.close()
+
     def test_simulated_station_feeds_the_broker(self):
         import os
         import tempfile

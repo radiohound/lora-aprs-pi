@@ -262,8 +262,12 @@ class Mqtt:
         except queue.Full:
             pass
 
-    def stop(self):
+    def stop(self, wait_s=0):
+        """End the connection. wait_s: wait this long for it to be closed, so that a new one
+        under the same client id doesn't make the server drop this one first."""
         self._stop.set()
+        if wait_s:
+            self._thread.join(timeout=wait_s)
 
     def status(self):
         return {"state": self.state, "error": self.error, "server": f"{self.server}:{self.port}", "sent": self.sent}
@@ -282,6 +286,8 @@ class Mqtt:
                 self.state, self.error = "error", f"no answer from {self.server}"
             except (OSError, ValueError) as exc:
                 self.state, self.error = "error", str(exc) or exc.__class__.__name__
+            if self._stop.is_set():
+                break                            # closing anyway: nothing to report
             if self.state == "error":
                 log.warning("MQTT: %s (next try in %d s)", self.error, backoff)
             if self._stop.wait(backoff):

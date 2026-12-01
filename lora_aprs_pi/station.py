@@ -117,13 +117,13 @@ class Station:
             mq, call = dict(self.cfg["mqtt"]), self.cfg["station"]["callsign"]
             rd = dict(self.cfg["radio"])
         self.mqtt, self.events = None, None
+        if old:                                  # closed first: the new one has the same client id
+            old.stop(wait_s=2)
         if mq["enabled"] and call != "N0CALL":
             self.events = mqtt.Events(call, rd)
             # the broker lets a station write only under its client id, so the client id is the callsign
             self.mqtt = mqtt.Mqtt(mq["server"], mq["port"], call, mq["username"], mq["password"], mq["topic"])
             self.status_due = time.monotonic() + 10
-        if old:
-            old.stop()
 
     def _feed(self, kind, event):
         if self.mqtt and event:
@@ -587,8 +587,10 @@ class Station:
             self._start_gps()
         if new["igate"] != old["igate"] or new["station"] != old["station"]:
             self._start_igate()
-        if new["mqtt"] != old["mqtt"] or new["station"] != old["station"] or new["radio"] != old["radio"]:
+        if new["mqtt"] != old["mqtt"] or new["station"] != old["station"]:
             self._start_mqtt()
+        elif new["radio"] != old["radio"] and self.events:
+            self.events.radio = dict(new["radio"])      # the same connection, with the new radio details
         if new["wifi"] != old["wifi"] and self.on_wifi_settings:
             # in the background: restarting the hotspot would otherwise cut off this reply
             threading.Timer(2.0, self.on_wifi_settings, args=(dict(new["wifi"]),)).start()
