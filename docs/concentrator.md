@@ -145,6 +145,24 @@ reporting, MQTT and the service file.
 same moment; the wide-area digipeater mode; 250 and 500 kHz; extra channels;
 measured output power or sensitivity; runs longer than a night.
 
+### SX126x boards with the same software
+
+Concentrator support also changed code that SX126x boards use. In December 2026
+the same radio and station code, including the later fixes, was tried on a
+MeshAdv-Pi HAT with an E22-400M30S module (433.775 MHz, SF12):
+
+| What | Result |
+|---|---|
+| Radio start-up | Worked |
+| Receiving | Worked |
+| Beacon | Heard by another station |
+| Saving a changed power setting, and changing it back | Worked |
+| Digipeater repeat | Worked |
+
+It was run from a separate folder with a copy of the station's settings, so
+**`install.sh` has not been tried on an SX126x station.** Other SX126x boards and
+modules have not been tried with this version.
+
 ## In the code, not tried on hardware
 
 ### Extra channels
