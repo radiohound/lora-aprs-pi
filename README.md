@@ -296,10 +296,15 @@ same time** (so far tried with SF7 and SF12), and the digipeater repeats each
 packet on the SF it was heard on. It transmits one packet at a time.
 
 Install with the concentrator part turned on (this also turns Bluetooth off, to
-free the serial port for the HAT's GPS):
+free the serial port for the HAT's GPS). On the Pi:
 
-    sudo CONCENTRATOR=1 ./install.sh
-    sudo reboot
+```bash
+sudo apt update && sudo apt install -y git
+git clone https://github.com/radiohound/lora-aprs-pi.git
+cd lora-aprs-pi
+sudo CONCENTRATOR=1 ./install.sh
+sudo reboot
+```
 
 **[The concentrator page](docs/concentrator.md)** covers setup, power levels,
 what has been tested, extra receive frequencies, troubleshooting and ideas for

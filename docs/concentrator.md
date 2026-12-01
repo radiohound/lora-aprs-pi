@@ -35,10 +35,19 @@ Fit or unplug boards and antenna connectors with the power off.
 
 The Pi needs an internet connection: the installer fetches Semtech's
 [sx1302_hal](https://github.com/Lora-net/sx1302_hal) (V2.1.0), patches it and
-builds it, which takes a few minutes on a Pi 3. In the `lora-aprs-pi` folder:
+builds it, which takes a few minutes on a Pi 3. If you still need to set up the
+Pi itself, see [Set up the Pi](../README.md#set-up-the-pi). Then, on the Pi:
 
-    sudo CONCENTRATOR=1 ./install.sh
-    sudo reboot
+```bash
+sudo apt update && sudo apt install -y git
+git clone https://github.com/radiohound/lora-aprs-pi.git
+cd lora-aprs-pi
+sudo CONCENTRATOR=1 ./install.sh
+sudo reboot
+```
+
+If you already have the `lora-aprs-pi` folder from an earlier `git clone`, run
+`git pull` inside it instead of cloning again, then the last two lines.
 
 For the HAT's GPS, the installer also turns off the serial login console, turns
 the serial port on and, with `dtoverlay=disable-bt`, **turns Bluetooth off** so
