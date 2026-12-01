@@ -7,6 +7,9 @@ Wants=NetworkManager.service
 # Runs as root: it needs SPI, GPIO, port 80 and NetworkManager control.
 WorkingDirectory=/opt/lora-aprs-pi
 ExecStart=/usr/bin/python3 -m lora_aprs_pi --config /etc/lora-aprs-pi/config.json
+# Stop signals only the station, which then closes its own helper programs. Signalling them
+# all at once made the station report the concentrator program as stopped on every restart.
+KillMode=mixed
 Restart=on-failure
 RestartSec=5
 
