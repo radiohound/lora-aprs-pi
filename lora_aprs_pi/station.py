@@ -235,6 +235,9 @@ class Station:
         entry = {"dir": "rx", "rssi": rssi, "snr": snr}
         if heard:
             entry.update(sf=heard["sf"], bw_khz=heard["bw_khz"], freq_mhz=round(heard["freq_mhz"], 4))
+            channel = config.channel_number(self.cfg["radio"], heard["freq_mhz"])
+            if channel:
+                entry["channel"] = channel
         if raw is None:
             entry.update(format="-", error="CRC error (damaged packet)", text=None)
         else:

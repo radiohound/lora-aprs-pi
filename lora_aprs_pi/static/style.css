@@ -259,3 +259,11 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
 .sym { position: relative; display: inline-block; width: 48px; height: 48px; vertical-align: middle; }
 .sym-cell { position: absolute; inset: 0; background-repeat: no-repeat; background-size: 768px 288px; }
 
+
+/* the listening channels on a concentrator board */
+.chan { display: grid; grid-template-columns: 1.5rem auto 1fr auto; gap: 8px; align-items: center; margin: 4px 0; }
+.chan input[type=text] { min-width: 0; margin: 0; padding: 8px 10px; font-size: 1rem; }
+.chan input[type=checkbox] { margin: 0; }
+.chan-no { color: var(--muted); text-align: right; }
+.chan-main { grid-column: 2 / -1; color: var(--muted); }
+.chan.bad input[type=text] { border-color: #c0392b; }

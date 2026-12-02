@@ -220,6 +220,13 @@
         <label>Frequency (MHz)
           <input name="radio.freq_mhz" inputmode="decimal">
         </label>
+        <div id="channels" hidden>
+          <p class="hint">Channel 1 is the frequency above, the one this station sends on and repeats on.
+            Channels 2 to 8 are extra frequencies to listen on (125 kHz wide, SF5 to SF12 at once). Tick a channel to listen on it.</p>
+          <div id="channel-rows"></div>
+          <p class="hint" id="channel-hint"></p>
+          <p class="note" id="channel-warn" hidden></p>
+        </div>
         <div class="pair">
           <label>Spreading factor
             <select name="radio.sf">

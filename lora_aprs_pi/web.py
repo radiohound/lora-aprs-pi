@@ -9,7 +9,7 @@ import socket
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import config, gps, hardware, igate
+from . import config, gps, hardware, igate, sx1302
 
 log = logging.getLogger("web")
 
@@ -116,7 +116,12 @@ class Handler(BaseHTTPRequestHandler):
                     "auto_passcode": igate.passcode(call) if call != "N0CALL" else None,
                     "profiles": {k: {"label": p["label"], "pa_gain_db": p["pa_gain_db"],
                                      "max_chip_dbm": p["max_chip_dbm"],
-                                     "power_levels": hardware.power_levels(p)}
+                                     "power_levels": hardware.power_levels(p),
+                                     # a concentrator's extra channels: the reach below and above
+                                     # the main frequency, in MHz, and how close two may be
+                                     "channels": ({"reach": [round(v, 4) for v in sx1302.extra_range_mhz(0, p)],
+                                                   "min_khz": sx1302.MIN_SPACING_HZ // 1000}
+                                                  if hardware.is_concentrator(p) else None)}
                                  for k, p in hardware.PROFILES.items()},
                     "symbols": config.SYMBOLS,
                     "serial_ports": gps.serial_ports()}})

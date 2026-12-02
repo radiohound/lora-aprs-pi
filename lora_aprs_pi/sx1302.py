@@ -34,6 +34,7 @@ log = logging.getLogger("sx1302")
 
 IF_OFFSET_HZ = 200_000
 MAX_IF_HZ = 800_000 - 62_500          # radio bandwidth / 2 minus half a 125 kHz channel
+MIN_SPACING_HZ = 125_000              # two channels closer than their width overlap
 READY_TIMEOUT_S = 20
 HAL_REPEAT_S = 60                     # the same HAL error or warning is logged this often at most
 HELPER_NAMES = ("lora_conc",)
@@ -73,6 +74,11 @@ def channel_plan(settings, prof):
                 chans.append(f)
     else:
         std = (main, int(settings["sf"]), int(bw))
+    ordered = sorted(chans)
+    for a, b in zip(ordered, ordered[1:]):
+        if b - a < MIN_SPACING_HZ:
+            raise RadioError(f"{a / 1e6:.4f} and {b / 1e6:.4f} MHz are less than "
+                             f"{MIN_SPACING_HZ // 1000} kHz apart and would overlap")
     if len(chans) > 8:
         raise RadioError("the concentrator has 8 multi-SF channels; too many extra channels")
     for f in chans + ([std[0]] if std else []):
