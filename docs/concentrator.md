@@ -15,7 +15,7 @@ from what is [only in the code](#in-the-code-not-tried-on-hardware) and what is
 - [Set up](#set-up)
 - [How it behaves](#how-it-behaves)
 - [Tested on hardware](#tested-on-hardware)
-- [In the code, not tried on hardware](#in-the-code-not-tried-on-hardware)
+- [Extra channels](#extra-channels)
 - [Known limits](#known-limits)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
@@ -160,12 +160,14 @@ and no logged errors or warnings, with SF7 and SF12 packets received and
 repeated. The radio restarted only when settings were saved.
 
 | Receiving on an extra channel (channel 2, 433.575 MHz) | A beacon from the hill station at SF7 arrived at -73 dBm, SNR 13 dB, and was listed as channel 2 |
+| Receiving on channel 3 (433.375 MHz), digipeater on | A hill beacon at SF12 arrived at -71 dBm and was listed as channel 3 |
+| Repeating on the channel heard | That packet was repeated 4 seconds later on 433.375 MHz (channel 3), SF12, not on the main frequency. The iGate passed it on. |
 
 **Not tried:** SF5, SF6, SF8 to SF11; packets on different SFs arriving at the
-same moment; the wide-area digipeater mode; 250 and 500 kHz; channel 3 and the
-channels above it; repeating on an extra channel (the test above was made before
-repeats followed the channel, so the repeat went out on the main frequency);
-measured output power or sensitivity; runs longer than a night.
+same moment; the wide-area digipeater mode; 250 and 500 kHz; channels 4 to 8;
+repeating on channel 2 (channel 3 was tried; the earlier channel 2 test was made
+before repeats followed the channel); two channels receiving at the same moment;
+SF5 and SF6 on air; measured output power or sensitivity; runs longer than a night.
 
 ### SX126x boards with the same software
 
@@ -185,9 +187,7 @@ It was run from a separate folder with a copy of the station's settings, so
 **`install.sh` has not been tried on an SX126x station.** Other SX126x boards and
 modules have not been tried with this version.
 
-## In the code, not tried on hardware
-
-### Extra channels
+## Extra channels
 
 The setup page has 8 numbered channels (shown for this board only). **Channel 1**
 is the main frequency: the station sends on it and repeats on it, and it is always
@@ -201,9 +201,9 @@ packet, for example "SF9 on 433.900 MHz (channel 2)".
 
 The page refuses channels closer than 125 kHz to each other, which would overlap,
 and warns below 200 kHz. Automated tests and a browser check cover the page and how
-the channels are checked and set up. On a radio, only **reception on channel 2** has
-been tried (see the table under "Tested on hardware"); the other channels, and
-**repeating on an extra channel, have not.**
+the channels are checked and set up. On a radio, **reception on channels 2 and 3**
+and **repeating on channel 3** have been tried (see the table under "Tested on
+hardware"). Channels 4 to 8 and repeating on channel 2 have not.
 
 The radio is tuned 200 kHz above the main frequency, and every channel has to fit
 around that point. So extra channels can be from **0.5375 MHz below to 0.9375 MHz
