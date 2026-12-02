@@ -184,7 +184,8 @@ is the main frequency: the station sends on it and repeats on it, and it is alwa
 on. **Channels 2 to 8** are extra frequencies to listen on, each set up for SF5 to
 SF12, with a tick box and a frequency. They start **unticked**, with channel 2 at
 433.575 MHz and channel 3 at 433.375 MHz (200 kHz and 400 kHz below the main
-frequency) as suggestions; change them as you like. Unticked channels keep their
+frequency) as suggestions; change them as you like. If you erase a box, the suggested frequency shows in grey
+again (it is only a hint; an empty box is not listened to). Unticked channels keep their
 frequency but are not listened to. The heard list shows the channel number of each
 packet, for example "SF9 on 433.900 MHz (channel 2)".
 

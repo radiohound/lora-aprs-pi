@@ -60,6 +60,10 @@ class TestWeb(unittest.TestCase):
         _, _, body = self.get("/api/settings")
         data = json.loads(body)
         self.assertIn("meshadv_m33s", data["options"]["profiles"])
+        self.assertEqual(data["options"]["default_channels"], [433.575, 433.375, None, None, None, None, None])
+        rak = data["options"]["profiles"]["rak2287_433"]["channels"]
+        self.assertEqual(rak, {"reach": [-0.5375, 0.9375], "min_khz": 125})
+        self.assertIsNone(data["options"]["profiles"]["meshadv_m33s"]["channels"])
         self.assertEqual(data["settings"]["wifi"]["hotspot_password"], "")
 
     def test_auto_passcode_only_for_saved_callsign(self):

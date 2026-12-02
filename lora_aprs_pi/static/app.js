@@ -468,6 +468,8 @@ function buildChannels(saved) {
     mhz.name = `radio.rx_channels.${i}`;      // so a saved-settings error can mark this box
     mhz.value = saved[i] && saved[i].mhz !== null && saved[i].mhz !== undefined ? saved[i].mhz : "";
     mhz.setAttribute("aria-label", `Channel ${i + 2} frequency in MHz`);
+    const suggested = (options.default_channels || [])[i];       // grey while the box is empty
+    if (suggested !== null && suggested !== undefined) mhz.placeholder = String(suggested);
     for (const x of [on, mhz]) x.addEventListener("input", channelsChanged);
     row.append(el("span", "chan-no", `${i + 2}`), on, mhz, el("span", "chan-unit", "MHz"));
     rows.push(row);

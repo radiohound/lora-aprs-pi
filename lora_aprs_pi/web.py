@@ -124,6 +124,8 @@ class Handler(BaseHTTPRequestHandler):
                                                   if hardware.is_concentrator(p) else None)}
                                  for k, p in hardware.PROFILES.items()},
                     "symbols": config.SYMBOLS,
+                    # shown in grey in an empty channel box
+                    "default_channels": [r["mhz"] for r in config.DEFAULTS["radio"]["rx_channels"]],
                     "serial_ports": gps.serial_ports()}})
             if url.path == "/api/wifi":
                 return self._json(self.wifi.status() if self.wifi else {"available": False})
