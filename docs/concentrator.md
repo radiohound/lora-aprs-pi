@@ -100,13 +100,19 @@ Nothing else may use the concentrator: stop any LoRaWAN packet forwarder
 - **The SF setting is the SF for beacons and status messages.**
 - **The digipeater repeats each packet on the SF it was heard on.** An SF7
   packet goes out again on SF7, and an SF12 packet on SF12.
-- **Only the SF is copied.** The frequency, bandwidth and coding rate of a repeat
-  are the ones in your settings. A packet received with another coding rate is
-  repeated with yours.
-- Repeats go out on the **main frequency**, whichever channel the packet came in
-  on.
-- The same packet heard again within 30 seconds is not repeated again, even on
-  another SF or frequency.
+- **A repeat goes out on the channel the packet was heard on.** A packet heard on
+  channel 2 is repeated on channel 2, and one heard on channel 1 on channel 1.
+  It is never moved to another channel. (Repeating from one channel to another
+  is not built.) A channel can only be repeated on if it is ticked.
+- **Only the SF and the channel are copied.** The bandwidth and coding rate of a
+  repeat are the ones in your settings. A packet received with another coding
+  rate is repeated with yours.
+- The same packet heard again within 30 seconds on the same channel is not
+  repeated again, even on another SF. The same packet heard on two different
+  channels is repeated once on each.
+- **SF5 and SF6** can be chosen for beacons on this board (they are not offered
+  for other boards). Sends at those SFs use a 12-symbol preamble, which the chip
+  needs; this has not been tried on air.
 - The station hears nothing while it transmits. A long SF12 packet takes a few
   seconds, so a busy digipeater spends more time unable to listen.
 
@@ -153,8 +159,12 @@ more than 6 hours (142 packets received, 101 repeated) had no program restart
 and no logged errors or warnings, with SF7 and SF12 packets received and
 repeated. The radio restarted only when settings were saved.
 
+| Receiving on an extra channel (channel 2, 433.575 MHz) | A beacon from the hill station at SF7 arrived at -73 dBm, SNR 13 dB, and was listed as channel 2 |
+
 **Not tried:** SF5, SF6, SF8 to SF11; packets on different SFs arriving at the
-same moment; the wide-area digipeater mode; 250 and 500 kHz; extra channels;
+same moment; the wide-area digipeater mode; 250 and 500 kHz; channel 3 and the
+channels above it; repeating on an extra channel (the test above was made before
+repeats followed the channel, so the repeat went out on the main frequency);
 measured output power or sensitivity; runs longer than a night.
 
 ### SX126x boards with the same software
@@ -191,8 +201,9 @@ packet, for example "SF9 on 433.900 MHz (channel 2)".
 
 The page refuses channels closer than 125 kHz to each other, which would overlap,
 and warns below 200 kHz. Automated tests and a browser check cover the page and how
-the channels are checked and set up, but **reception on an extra channel has not
-been tried on a radio.**
+the channels are checked and set up. On a radio, only **reception on channel 2** has
+been tried (see the table under "Tested on hardware"); the other channels, and
+**repeating on an extra channel, have not.**
 
 The radio is tuned 200 kHz above the main frequency, and every channel has to fit
 around that point. So extra channels can be from **0.5375 MHz below to 0.9375 MHz
@@ -201,11 +212,12 @@ to 434.7125 MHz. How the antenna and the board's filters perform across that
 range has not been checked, and neither have channels spaced closely enough to
 overlap.
 
-**Before you turn this on:** with the digipeater on, a packet heard on an extra
-channel is repeated **on the main frequency**. That moves traffic from one
-frequency to another. There is no setting to prevent it, other than turning the
-digipeater off. The iGate also passes on packets from every channel. Check that
-your licence and local band plan allow what the station will do.
+**Before you tick a channel:** with the digipeater on, the station **sends** on that
+channel when it repeats a packet heard there, so it needs a frequency you may
+transmit on. The board can send from 433.05 to 434.9 MHz. The iGate also passes on
+packets from every channel. Check that your licence and local band plan allow what
+the station will do. Cross-channel repeating is not built; when it is, the page must
+say plainly which channel a packet goes in on and which it comes out on.
 
 The settings file keeps them as `"rx_channels"` in the `"radio"` section (7 entries,
 for channels 2 to 8). An older `"rx_extra_mhz": [433.9]` list is moved into the
@@ -229,8 +241,8 @@ For a first test, **leave the digipeater off.**
 - No noise-floor graph: the SX1302 has no idle-channel RSSI reading.
 - The MQTT status reports boosted receive gain, a setting that belongs to the
   SX126x boards.
-- SF5 and SF6 repeats may need a longer preamble than this software sends for
-  SX126x radios to receive them. This has not been checked.
+- SF5 and SF6 sends use a 12-symbol preamble; whether other radios receive them
+  has not been checked.
 - The installer fetches Semtech's library by its version tag, not by a fixed
   commit, and builds it as root.
 
@@ -272,11 +284,11 @@ C program.
 
 None of these exists yet, and none is promised.
 
-- **Rules for each channel:** receive and iGate only, repeat on the main
-  frequency, or repeat on the frequency heard. The step planned first is for
-  every ticked channel to work like channel 1 does now, each on its own, repeating
-  on the channel it was heard on. After that, settings that differ per channel
-  (digipeater mode, SF), and last repeating from one channel to another.
+- **Rules for each channel:** each channel now repeats on its own frequency with the
+  same digipeater mode. Next could be settings that differ per channel (digipeater
+  mode, SF, receive only), and last repeating from one channel to another. That
+  needs a very plain choice on the page, such as "heard on channel 2, repeated on
+  channel 5", so nobody turns it on without seeing what it does.
 - **Wider coverage with the second radio.** The module has two radio chips, and
   the code uses one. Using both could place channels farther apart. What the
   433 MHz board and its filtering support would need checking first.

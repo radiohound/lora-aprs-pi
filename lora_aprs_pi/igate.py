@@ -97,13 +97,14 @@ class Dedupe:
         self.seconds = seconds
         self.seen = collections.OrderedDict()
 
-    def is_new(self, tnc2, now=None):
+    def is_new(self, tnc2, now=None, scope=None):
         now = now if now is not None else time.monotonic()
         while self.seen and next(iter(self.seen.values())) < now - self.seconds:
             self.seen.popitem(last=False)
         colon, comma = (b":", b",") if isinstance(tnc2, bytes) else (":", ",")
         head, _, info = tnc2.partition(colon)
-        key = (head.split(comma)[0].upper(), info)   # SRC>DEST without the path, plus the info
+        key = (head.split(comma)[0].upper(), info, scope)   # SRC>DEST without the path, plus the info
+        # (scope: a packet heard on two channels is repeated on each, once)
         if key in self.seen:
             return False
         self.seen[key] = now

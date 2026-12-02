@@ -251,6 +251,7 @@ function heardItem(e) {
     what.push(`SF${e.sf}` + (e.freq_mhz ? ` on ${e.freq_mhz.toFixed(3)} MHz` : "")
       + (e.channel ? ` (channel ${e.channel})` : ""));
   }
+  if (e.dir === "tx" && e.channel) what.push(`SF${e.sf} on ${e.freq_mhz.toFixed(3)} MHz (channel ${e.channel})`);
   if (e.dir === "tx" && e.airtime_ms) what.push(`${e.airtime_ms} ms on air`);
   if (e.dir === "tx" && e.power_dbm !== undefined && e.power_dbm !== null) what.push(`about ${e.power_dbm} dBm`);
   if (e.type && e.text) what.push(e.type);
@@ -526,6 +527,11 @@ function boardChanged() {
   if (!options) return;
   channelsChanged();
   const p = options.profiles[$("#profiles").value];
+  for (const id of ["sf5", "sf6"]) {                 // only the concentrator board can use SF5 and SF6
+    const o = $("#" + id);
+    o.hidden = o.disabled = !p.channels;
+    if (!p.channels && o.selected) $("[name='radio.sf']").value = "7";
+  }
   $("#custom-pins").hidden = $("#profiles").value !== "custom";
   const want = Number($("[name='radio.power_dbm']").value);
   const gain = $("#profiles").value === "custom" ? Number($("[name='radio.custom.pa_gain_db']").value) : p.pa_gain_db;

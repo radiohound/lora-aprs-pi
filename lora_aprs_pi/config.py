@@ -321,13 +321,15 @@ def check(cfg):
             raise ValueError
     except (TypeError, ValueError):
         errs["radio.freq_mhz"] = "MHz, 410 to 510 or 850 to 930"
-    for key, allowed in (("sf", range(7, 13)), ("cr", range(5, 9))):
+    concentrator = hardware.is_concentrator(hardware.PROFILES.get(str(rd["profile"]), {}))
+    for key, allowed in (("sf", range(5 if concentrator else 7, 13)), ("cr", range(5, 9))):
         try:
             rd[key] = int(rd[key])
             if rd[key] not in allowed:
                 raise ValueError
         except (TypeError, ValueError):
-            errs["radio." + key] = "Choose a value"
+            errs["radio." + key] = ("SF5 and SF6 need the concentrator board" if key == "sf" and rd[key] in (5, 6)
+                                    else "Choose a value")
     try:
         rd["bw_khz"] = float(rd["bw_khz"])
         if rd["bw_khz"] not in (62.5, 125.0, 250.0, 500.0):

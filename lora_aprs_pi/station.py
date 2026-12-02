@@ -329,14 +329,17 @@ class Station:
             if reason not in ("digipeater off", "no hops left"):
                 entry["not_repeated"] = reason
             return
-        if not self.digi_seen.is_new(tnc2):
+        # on a concentrator the repeat goes out on the channel it was heard on, never another one
+        channel = entry.get("channel")
+        freq = round(heard["freq_mhz"], 4) if heard and channel and channel != 1 else None
+        if not self.digi_seen.is_new(tnc2, scope=entry.get("channel")):
             entry["not_repeated"] = "already repeated in the last 30 s"
             return
         self.digi_jobs.append({
             "due": time.monotonic() + random.uniform(*DIGI_DELAY_S), "heard": time.monotonic(),
             "format": entry["format"], "raw": raw, "tnc2": new_tnc2, "source": entry.get("source"),
             "rssi": rssi, "snr": snr, "freq_offset": freq_offset,
-            "sf": heard["sf"] if heard else None})
+            "sf": heard["sf"] if heard else None, "freq_mhz": freq, "channel": entry.get("channel")})
         entry["repeating"] = True
 
     def _run_digi_jobs(self):
@@ -368,16 +371,19 @@ class Station:
         if not frame:
             log.info("not repeated (frame too long or not relayable): %s", job["tnc2"].decode("utf-8", "replace"))
             return
-        on_air = self.radio.transmit(frame, sf=job["sf"]) if job.get("sf") else self.radio.transmit(frame)
+        extra = {k: job[k] for k in ("sf", "freq_mhz") if job.get(k)}    # only when it differs from the settings
+        on_air = self.radio.transmit(frame, **extra)
         if self.events:
-            self._feed("tx", self.events.tx(frame, sf=job.get("sf")))
+            self._feed("tx", self.events.tx(frame, **extra))
         with self.lock:
             self.counts["repeated"] += 1
         self._remember({"dir": "tx", "kind": "repeat", "format": job["format"], "bytes": len(frame),
                         "text": job["tnc2"].decode("utf-8", "replace"), "error": None, "source": job["source"],
-                        "airtime_ms": round(on_air * 1000), "sf": rd["sf"]})
-        log.info("REPEAT %s SF%d %d bytes: %s", job["format"], rd["sf"], len(frame),
-                 job["tnc2"].decode("utf-8", "replace"))
+                        "airtime_ms": round(on_air * 1000), "sf": rd["sf"],
+                        **({"freq_mhz": job["freq_mhz"], "channel": job["channel"]} if job.get("freq_mhz") else {})})
+        log.info("REPEAT %s SF%d%s %d bytes: %s", job["format"], rd["sf"],
+                 f" on {job['freq_mhz']:.4f} MHz (channel {job['channel']})" if job.get("freq_mhz") else "",
+                 len(frame), job["tnc2"].decode("utf-8", "replace"))
 
     def _position_to_aprsis(self):
         """The station's own position, sent straight to APRS-IS (no radio time used)."""

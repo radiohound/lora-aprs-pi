@@ -149,6 +149,13 @@ class ExtraChannelSettingsTest(unittest.TestCase):
             errs, _ = self._errors(profile="meshadv_m33s", freq_mhz=439.9125, rx_extra_mhz=left_over)
             self.assertEqual(errs, {}, left_over)
 
+    def test_sf5_and_sf6_only_on_the_concentrator(self):
+        for sf in (5, 6):
+            self.assertNotIn("radio.sf", self._errors(profile="rak2287_433", sf=sf)[0])
+            self.assertIn("concentrator", self._errors(profile="meshadv_m33s", sf=sf)[0]["radio.sf"])
+        self.assertIn("radio.sf", self._errors(profile="rak2287_433", sf=4)[0])
+        self.assertNotIn("radio.sf", self._errors(profile="meshadv_m33s", sf=7)[0])
+
     def test_wide_bandwidth_does_not_check_unused_channels(self):
         errs, _ = self._errors(profile="rak2287_433", bw_khz=250, rx_channels=self._rows((433.0, True)))
         self.assertEqual(errs, {})
@@ -247,6 +254,31 @@ class DriverTest(unittest.TestCase):
     def test_transmit(self):
         self.radio.begin(settings())
         self.assertEqual(self.radio.transmit(b"<\xff\x01hello", chip_dbm=14), 1.234)
+
+    def test_transmit_on_another_channel(self):
+        self.radio.begin(settings())
+        self.assertEqual(self.radio.transmit(b"<\xff\x01hello", freq_mhz=433.575), 1.234)
+        with self.assertRaises(RadioError) as cm:
+            self.radio.transmit(b"<\xff\x01hello", freq_mhz=435.0)
+        self.assertIn("outside what this board can send on", str(cm.exception))
+
+    def test_sf5_and_sf6_get_a_12_symbol_preamble(self):
+        self.radio.begin(settings())
+        lines = []
+        real = self.radio.proc.stdin
+
+        class Tap:
+            def write(self, text):
+                lines.append(text)
+                return real.write(text)
+
+            def flush(self):
+                return real.flush()
+        self.radio.proc.stdin = Tap()
+        for sf, want in ((5, "12"), (6, "12"), (7, "8"), (12, "8")):
+            self.radio.transmit(b"<\xff\x01hello", sf=sf)
+            self.assertEqual(lines[-1].split()[6], want, sf)
+        self.radio.proc.stdin = real
 
     def test_out_of_band(self):
         with self.assertRaises(RadioError):
@@ -349,6 +381,37 @@ class StationHeardTest(unittest.TestCase):
             st._run_digi_jobs()
             self.assertEqual(st.radio.sent_sf, [7])
             self.assertEqual(st.heard_since(0)[0]["sf"], 7)          # the repeat, as listed
+
+    def _channel_station(self, d):
+        st = self._digi_station(d)
+        rows = [{"mhz": 433.575, "on": True}, {"mhz": 433.375, "on": True}] + [{"mhz": None, "on": False}] * 5
+        self.assertEqual(st.change_settings({"radio": {"profile": "rak2287_433", "rx_channels": rows}}), {})
+        st.radio = type(st.radio)()
+        st.radio.begin({"freq_mhz": 433.775, "sf": 12, "bw_khz": 125, "cr": 5, "preamble": 8, "chip_dbm": 20})
+        return st
+
+    def test_repeat_on_the_channel_heard(self):
+        frame = b"<\xff\x01N0TEST-7>APLRT1,WIDE1-1:!3711.55N/12129.43W>Car"
+        with tempfile.TemporaryDirectory() as d:
+            st = self._channel_station(d)
+            for mhz in (433.775, 433.575, 433.375):
+                st._received(frame, -90.0, 8.5, 120, {"sf": 7, "bw_khz": 125, "cr": 5, "freq_mhz": mhz})
+            self.assertEqual(len(st.digi_jobs), 3)                   # once per channel, not once in all
+            for job in st.digi_jobs:
+                job["due"] = 0
+            st._run_digi_jobs()
+            self.assertEqual(st.radio.sent_freq, [433.775, 433.575, 433.375])
+            tx = [e for e in st.heard_since(0) if e["dir"] == "tx"]
+            self.assertEqual(sorted(e.get("channel") or 1 for e in tx), [1, 2, 3])
+            self.assertEqual(sorted(e["freq_mhz"] for e in tx if e.get("channel")), [433.375, 433.575])
+
+    def test_same_packet_twice_on_one_channel_is_repeated_once(self):
+        frame = b"<\xff\x01N0TEST-7>APLRT1,WIDE1-1:!3711.55N/12129.43W>Car"
+        with tempfile.TemporaryDirectory() as d:
+            st = self._channel_station(d)
+            for _ in range(2):
+                st._received(frame, -90.0, 8.5, 120, {"sf": 7, "bw_khz": 125, "cr": 5, "freq_mhz": 433.575})
+            self.assertEqual(len(st.digi_jobs), 1)
 
     def test_repeat_without_heard_sf_uses_setting(self):
         with tempfile.TemporaryDirectory() as d:

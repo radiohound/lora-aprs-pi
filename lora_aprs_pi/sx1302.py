@@ -34,6 +34,7 @@ log = logging.getLogger("sx1302")
 
 IF_OFFSET_HZ = 200_000
 MAX_IF_HZ = 800_000 - 62_500          # radio bandwidth / 2 minus half a 125 kHz channel
+SHORT_SF_PREAMBLE = 12                # SF5 and SF6 need at least 12 preamble symbols
 MIN_SPACING_HZ = 125_000              # two channels closer than their width overlap
 READY_TIMEOUT_S = 20
 HAL_REPEAT_S = 60                     # the same HAL error or warning is logged this often at most
@@ -286,21 +287,28 @@ class SX1302:
     def rssi_now(self):
         return None                              # the SX1302 has no idle-channel reading
 
-    def transmit(self, payload, chip_dbm=None, sf=None):
+    def transmit(self, payload, chip_dbm=None, sf=None, freq_mhz=None):
         """Send one packet on the main frequency; returns seconds on air. sf: send on this SF
         instead of the setting (the digipeater repeats on the SF a packet was heard on).
+        freq_mhz: send on this frequency instead (on the channel the packet was heard on).
         The concentrator doesn't listen while it sends, as with any half-duplex radio."""
         if not 0 < len(payload) <= 255:
             raise RadioError("packet must be 1 to 255 bytes")
         s = self.settings
         power = s["chip_dbm"] if chip_dbm is None else min(chip_dbm, s["chip_dbm"])
-        freq = int(round(float(s["freq_mhz"]) * 1e6))
+        freq = int(round(float(freq_mhz or s["freq_mhz"]) * 1e6))
+        if not self.p["tx_min_hz"] <= freq <= self.p["tx_max_hz"]:
+            raise RadioError(f"{freq / 1e6:.4f} MHz is outside what this board can send on "
+                             f"({self.p['tx_min_hz'] / 1e6:.3f} to {self.p['tx_max_hz'] / 1e6:.3f} MHz)")
         sf = int(sf or s["sf"])
-        expect = airtime_s(len(payload), sf, float(s["bw_khz"]), int(s["cr"]), int(s["preamble"]))
+        preamble = int(s["preamble"])
+        if sf < 7:
+            preamble = max(preamble, SHORT_SF_PREAMBLE)     # the chip's rule for SF5 and SF6
+        expect = airtime_s(len(payload), sf, float(s["bw_khz"]), int(s["cr"]), preamble)
         while not self.replies.empty():          # a late reply from a timed-out send
             self.replies.get_nowait()
         line = "TX %d %d %d %d %d %d %s\n" % (freq, sf, int(float(s["bw_khz"])), int(s["cr"]),
-                                             int(power), int(s["preamble"]), bytes(payload).hex().upper())
+                                             int(power), preamble, bytes(payload).hex().upper())
         try:
             self.proc.stdin.write(line)
             self.proc.stdin.flush()
