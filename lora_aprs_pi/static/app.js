@@ -247,7 +247,11 @@ function heardItem(e) {
 
   const what = [];
   if (e.dir === "rx") what.push(`${Math.round(e.rssi)} dBm, SNR ${e.snr.toFixed(1)} dB`);
-  if (e.dir === "rx" && e.sf) what.push(`SF${e.sf}` + (e.freq_mhz ? ` on ${e.freq_mhz.toFixed(3)} MHz` : ""));
+  if (e.dir === "rx" && e.sf) {
+    what.push(`SF${e.sf}` + (e.freq_mhz ? ` on ${e.freq_mhz.toFixed(3)} MHz` : "")
+      + (e.channel ? ` (channel ${e.channel})` : ""));
+  }
+  if (e.dir === "tx" && e.channel) what.push(`SF${e.sf} on ${e.freq_mhz.toFixed(3)} MHz (channel ${e.channel})`);
   if (e.dir === "tx" && e.airtime_ms) what.push(`${e.airtime_ms} ms on air`);
   if (e.dir === "tx" && e.power_dbm !== undefined && e.power_dbm !== null) what.push(`about ${e.power_dbm} dBm`);
   if (e.type && e.text) what.push(e.type);
@@ -312,6 +316,7 @@ async function loadSettings() {
   const sym = $("#symbols");
   sym.replaceChildren(...Object.entries(options.symbols).map(([k, label]) => { const o = el("option", "", `${label} (${k})`); o.value = k; return o; }));
   fillForm($("#settings-form"), data.settings);
+  buildChannels(data.settings.radio.rx_channels || []);
   showSymbol();
   $("#sb-settings").hidden = !$("#sb-on").checked;
   fillForm($("#w-hotspot"), data.settings);
@@ -375,6 +380,7 @@ function showSymbol() {
 
 function fillForm(form, settings) {
   for (const input of form.querySelectorAll("[name]")) {
+    if (input.name.startsWith("radio.rx_channels")) continue;     // built by buildChannels
     const v = getPath(settings, input.name);
     if (input.type === "checkbox") input.checked = !!v;
     else input.value = v === null || v === undefined ? "" : v;
@@ -384,8 +390,12 @@ function fillForm(form, settings) {
 
 function readForm(form) {
   const out = {};
+  if (form.id === "settings-form") {
+    out.radio = { rx_channels: channelRows().map((r) => ({ mhz: r.mhz.value.trim(), on: r.on.checked })) };
+  }
   for (const input of form.querySelectorAll("[name]")) {
     if (input.closest("[hidden]") && input.name.startsWith("radio.custom")) continue;
+    if (input.name.startsWith("radio.rx_channels")) continue;     // read above, as rows
     setPath(out, input.name, input.type === "checkbox" ? input.checked : input.value.trim());
   }
   return out;
@@ -437,9 +447,91 @@ $("[name='station.callsign']").addEventListener("input", () => showPasscode(save
 $("[name='igate.enabled']").addEventListener("change", () => showPasscode(savedCallsign));
 $("[name='igate.passcode']").addEventListener("input", () => showPasscode(savedCallsign));
 
+// Channels 2 to 8: a tick box and a frequency each (a concentrator board only).
+const CHANNEL_ROWS = 7;
+function channelRows() {
+  return [...document.querySelectorAll("#channel-rows .chan:not(.chan-one)")].map((row) => ({
+    on: row.querySelector("input[type=checkbox]"), mhz: row.querySelector("input[type=text]"), row }));
+}
+
+function buildChannels(saved) {
+  const box = $("#channel-rows");
+  const rows = [];
+  for (let i = 0; i < CHANNEL_ROWS; i++) {
+    const row = el("div", "chan");
+    const on = document.createElement("input");
+    on.type = "checkbox";
+    on.checked = !!(saved[i] && saved[i].on);
+    on.setAttribute("aria-label", `Listen on channel ${i + 2}`);
+    const mhz = document.createElement("input");
+    mhz.type = "text";
+    mhz.inputMode = "decimal";
+    mhz.name = `radio.rx_channels.${i}`;      // so a saved-settings error can mark this box
+    mhz.value = saved[i] && saved[i].mhz !== null && saved[i].mhz !== undefined ? saved[i].mhz : "";
+    mhz.setAttribute("aria-label", `Channel ${i + 2} frequency in MHz`);
+    const suggested = (options.default_channels || [])[i];       // grey while the box is empty
+    if (suggested !== null && suggested !== undefined) mhz.placeholder = String(suggested);
+    for (const x of [on, mhz]) x.addEventListener("input", channelsChanged);
+    row.append(el("span", "chan-no", `${i + 2}`), on, mhz, el("span", "chan-unit", "MHz"));
+    rows.push(row);
+  }
+  const first = el("div", "chan chan-one");
+  first.append(el("span", "chan-no", "1"), el("span", "chan-main", "Main frequency, always on (set above)"));
+  box.replaceChildren(first, ...rows);
+}
+
+// Warnings while typing: the server refuses what can't work, this says why before saving.
+function channelsChanged() {
+  const p = options && options.profiles[$("#profiles").value];
+  const info = p && p.channels;
+  $("#channels").hidden = !info;
+  if (!info) return;
+  const main = Number($("[name='radio.freq_mhz']").value);
+  const low = main + info.reach[0], high = main + info.reach[1];
+  $("#channel-hint").textContent = Number.isFinite(main) && main > 0
+    ? `With channel 1 at ${main} MHz, the extra channels can be from ${low.toFixed(4)} to ${high.toFixed(4)} MHz, `
+      + `and at least ${info.min_khz} kHz apart.` : "";
+  const wide = Number($("[name='radio.bw_khz']").value) !== 125;
+  const used = [[1, main]];
+  const warn = [];
+  for (const [i, r] of channelRows().entries()) {
+    const f = Number(r.mhz.value);
+    r.row.classList.remove("bad");
+    if (!r.on.checked || !r.mhz.value.trim()) continue;
+    const num = i + 2;
+    let why = "";
+    if (!Number.isFinite(f)) why = "is not a frequency";
+    else if (f < low || f > high) why = `is out of reach (${low.toFixed(4)} to ${high.toFixed(4)})`;
+    else {
+      for (const [n, g] of used) {
+        const gap = Math.abs(g - f) * 1000;
+        if (gap < 0.5) { why = `is the same frequency as channel ${n}`; break; }
+        if (gap < info.min_khz - 0.5) { why = `is only ${gap.toFixed(0)} kHz from channel ${n}; they would overlap`; break; }
+        if (gap < 200) warn.push(`Channel ${num} is only ${gap.toFixed(0)} kHz from channel ${n}. That works, but they are closer than the usual 200 kHz.`);
+      }
+      if (!why) used.push([num, f]);
+    }
+    if (why) { r.row.classList.add("bad"); warn.push(`Channel ${num} ${why}.`); }
+  }
+  if (wide && channelRows().some((r) => r.on.checked)) {
+    warn.push("The bandwidth is not 125 kHz, so only channel 1 is used and the others are ignored.");
+  }
+  const note = $("#channel-warn");
+  note.hidden = !warn.length;
+  note.textContent = warn.join(" ");
+}
+$("[name='radio.freq_mhz']").addEventListener("input", channelsChanged);
+$("[name='radio.bw_khz']").addEventListener("change", channelsChanged);
+
 function boardChanged() {
   if (!options) return;
+  channelsChanged();
   const p = options.profiles[$("#profiles").value];
+  for (const id of ["sf5", "sf6"]) {                 // only the concentrator board can use SF5 and SF6
+    const o = $("#" + id);
+    o.hidden = o.disabled = !p.channels;
+    if (!p.channels && o.selected) $("[name='radio.sf']").value = "7";
+  }
   $("#custom-pins").hidden = $("#profiles").value !== "custom";
   const want = Number($("[name='radio.power_dbm']").value);
   const gain = $("#profiles").value === "custom" ? Number($("[name='radio.custom.pa_gain_db']").value) : p.pa_gain_db;

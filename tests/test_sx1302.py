@@ -67,30 +67,102 @@ class ExtraChannelSettingsTest(unittest.TestCase):
         cfg["radio"].update(radio)
         return config.check(cfg), cfg["radio"]
 
+    @staticmethod
+    def _rows(*items):
+        rows = [{"mhz": m, "on": on} for m, on in items]
+        return rows + [{"mhz": None, "on": False}] * (7 - len(rows))
+
     def test_check_and_driver_agree_at_the_edges(self):
         prof = hardware.PROFILES["rak2287_433"]
         for extra, ok in ((433.2374, False), (433.2375, True), (434.7125, True), (434.7126, False),
                           (433.175, False), (433.2, False), (434.6, True)):
-            errs, rd = self._errors(profile="rak2287_433", rx_extra_mhz=[extra])
-            self.assertEqual("radio.rx_extra_mhz" not in errs, ok, extra)
+            errs, rd = self._errors(profile="rak2287_433", rx_channels=self._rows((extra, True)))
+            self.assertEqual("radio.rx_channels.0" not in errs, ok, extra)
             if ok:
-                channel_plan(settings(rx_extra_mhz=rd["rx_extra_mhz"]), prof)
+                self.assertEqual(rd["rx_extra_mhz"], [])
+                _, chans, _ = channel_plan(settings(rx_extra_mhz=radio_extra(rd)), prof)
+                self.assertIn(round(extra * 1e6), chans)
+
+    def test_only_ticked_rows_listen(self):
+        _, rd = self._errors(profile="rak2287_433", rx_channels=self._rows((433.9, True), (434.2, False), (434.4, True)))
+        self.assertEqual(radio_extra(rd), [433.9, 434.4])
+        self.assertEqual(rd["rx_channels"][1], {"mhz": 434.2, "on": False})   # kept, but not listened to
+
+    def test_unticked_rows_are_not_range_checked(self):
+        errs, _ = self._errors(profile="rak2287_433", rx_channels=self._rows((439.0, False)))
+        self.assertEqual(errs, {})
+
+    def test_too_close_and_same(self):
+        errs, _ = self._errors(profile="rak2287_433", rx_channels=self._rows((433.9, True), (433.95, True), (433.775, True)))
+        self.assertNotIn("radio.rx_channels.0", errs)
+        self.assertIn("channel 2", errs["radio.rx_channels.1"])
+        self.assertIn("50 kHz", errs["radio.rx_channels.1"])
+        self.assertIn("same frequency as channel 1", errs["radio.rx_channels.2"])
+        errs, _ = self._errors(profile="rak2287_433", rx_channels=self._rows((433.9, True), (433.9, True)))
+        self.assertIn("same frequency as channel 2", errs["radio.rx_channels.1"])
+
+    def test_exactly_125_khz_apart_is_allowed(self):
+        errs, _ = self._errors(profile="rak2287_433", rx_channels=self._rows((433.9, True)))
+        self.assertEqual(errs, {})
+        with self.assertRaises(RadioError):
+            channel_plan(settings(rx_extra_mhz=[433.85]), hardware.PROFILES["rak2287_433"])
+
+    def test_ticked_without_frequency(self):
+        errs, rd = self._errors(profile="rak2287_433", rx_channels=self._rows((None, True)))
+        self.assertIn("enter a frequency", errs["radio.rx_channels.0"])
+        self.assertEqual(radio_extra(rd), [])
 
     def test_unusable_values_rejected(self):
-        for bad in (["nan"], ["inf"], ["x"], 5, [433.9] * 8):
-            errs, _ = self._errors(profile="rak2287_433", rx_extra_mhz=bad)
-            self.assertIn("radio.rx_extra_mhz", errs, bad)
+        for bad in ("nan", "inf", "x"):
+            errs, _ = self._errors(profile="rak2287_433", rx_channels=self._rows((bad, True)))
+            self.assertIn("radio.rx_channels.0", errs, bad)
+        errs, _ = self._errors(profile="rak2287_433", rx_extra_mhz=[433.9] * 8)
+        self.assertIn("radio.rx_extra_mhz", errs)
+
+    def test_suggested_channels_start_unticked(self):
+        rows = config.DEFAULTS["radio"]["rx_channels"]
+        self.assertEqual(rows[:2], [{"mhz": 433.575, "on": False}, {"mhz": 433.375, "on": False}])
+        self.assertEqual(rows[2:], [{"mhz": None, "on": False}] * 5)
+        errs, rd = self._errors(profile="rak2287_433")
+        self.assertEqual(errs, {})
+        self.assertEqual(radio_extra(rd), [])                        # nothing listened to until ticked
+        for ticked in ((True, True), (True, False)):
+            cfg_rows = [dict(r, on=on) for r, on in zip(rows, ticked + (False,) * 5)]
+            errs, rd = self._errors(profile="rak2287_433", rx_channels=cfg_rows)
+            self.assertEqual(errs, {}, ticked)
+
+    def test_old_list_moves_into_the_rows(self):
+        errs, rd = self._errors(profile="rak2287_433", rx_extra_mhz=[433.9, 434.2])
+        self.assertEqual(errs, {})
+        self.assertEqual(rd["rx_extra_mhz"], [])
+        self.assertEqual(rd["rx_channels"][:3], [{"mhz": 433.9, "on": True}, {"mhz": 434.2, "on": True},
+                                                 {"mhz": None, "on": False}])
+        errs, rd = self._errors(profile="rak2287_433", rx_extra_mhz="433.9, 434.2")
+        self.assertEqual(radio_extra(rd), [433.9, 434.2])
 
     def test_other_boards_are_never_blocked(self):
-        for left_over in ([433.9], ["nan"], "junk", 5):
-            errs, rd = self._errors(profile="meshadv_m33s", freq_mhz=439.9125, rx_extra_mhz=left_over)
+        for left_over in (self._rows((433.9, True)), self._rows(("nan", True)), "junk", 5, [{"on": True}]):
+            errs, rd = self._errors(profile="meshadv_m33s", freq_mhz=439.9125, rx_channels=left_over)
             self.assertEqual(errs, {}, left_over)
-        self.assertEqual(self._errors(profile="meshadv_m33s", rx_extra_mhz=[433.9])[1]["rx_extra_mhz"], [433.9])
-        self.assertEqual(self._errors(profile="meshadv_m33s", rx_extra_mhz=["nan"])[1]["rx_extra_mhz"], [])
+            self.assertEqual(len(rd["rx_channels"]), 7)
+        for left_over in ([433.9], ["nan"], "junk", 5):
+            errs, _ = self._errors(profile="meshadv_m33s", freq_mhz=439.9125, rx_extra_mhz=left_over)
+            self.assertEqual(errs, {}, left_over)
+
+    def test_sf5_and_sf6_only_on_the_concentrator(self):
+        for sf in (5, 6):
+            self.assertNotIn("radio.sf", self._errors(profile="rak2287_433", sf=sf)[0])
+            self.assertIn("concentrator", self._errors(profile="meshadv_m33s", sf=sf)[0]["radio.sf"])
+        self.assertIn("radio.sf", self._errors(profile="rak2287_433", sf=4)[0])
+        self.assertNotIn("radio.sf", self._errors(profile="meshadv_m33s", sf=7)[0])
 
     def test_wide_bandwidth_does_not_check_unused_channels(self):
-        errs, _ = self._errors(profile="rak2287_433", bw_khz=250, rx_extra_mhz=[433.0])
+        errs, _ = self._errors(profile="rak2287_433", bw_khz=250, rx_channels=self._rows((433.0, True)))
         self.assertEqual(errs, {})
+
+
+def radio_extra(rd):
+    return config.radio_settings({"radio": rd})[1]["rx_extra_mhz"]
 
 
 class PowerAndBandwidthTest(unittest.TestCase):
@@ -183,6 +255,31 @@ class DriverTest(unittest.TestCase):
         self.radio.begin(settings())
         self.assertEqual(self.radio.transmit(b"<\xff\x01hello", chip_dbm=14), 1.234)
 
+    def test_transmit_on_another_channel(self):
+        self.radio.begin(settings())
+        self.assertEqual(self.radio.transmit(b"<\xff\x01hello", freq_mhz=433.575), 1.234)
+        with self.assertRaises(RadioError) as cm:
+            self.radio.transmit(b"<\xff\x01hello", freq_mhz=435.0)
+        self.assertIn("outside what this board can send on", str(cm.exception))
+
+    def test_sf5_and_sf6_get_a_12_symbol_preamble(self):
+        self.radio.begin(settings())
+        lines = []
+        real = self.radio.proc.stdin
+
+        class Tap:
+            def write(self, text):
+                lines.append(text)
+                return real.write(text)
+
+            def flush(self):
+                return real.flush()
+        self.radio.proc.stdin = Tap()
+        for sf, want in ((5, "12"), (6, "12"), (7, "8"), (12, "8")):
+            self.radio.transmit(b"<\xff\x01hello", sf=sf)
+            self.assertEqual(lines[-1].split()[6], want, sf)
+        self.radio.proc.stdin = real
+
     def test_out_of_band(self):
         with self.assertRaises(RadioError):
             self.radio.begin(settings(freq_mhz=439.0))
@@ -248,6 +345,23 @@ class StationHeardTest(unittest.TestCase):
             entry = st.heard_since(0)[0]
             self.assertEqual((entry["sf"], entry["freq_mhz"]), (12, 433.775))
 
+    def test_channel_number_with_packet(self):
+        from lora_aprs_pi.station import Station
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            rows = [{"mhz": 433.9, "on": True}, {"mhz": 434.2, "on": False}, {"mhz": 434.4, "on": True}]
+            rows += [{"mhz": None, "on": False}] * 4
+            self.assertEqual(st.change_settings({"radio": {"profile": "rak2287_433", "rx_channels": rows}}), {})
+            frame = b"<\xff\x01N0TEST-11>APLRT1,WIDE1-1:!3704.20N/12133.80WO Balloon"
+            for mhz, want in ((433.775, 1), (433.9, 2), (434.4, 4), (434.2, None), (433.5, None)):
+                st._received(frame, -100.0, 5.0, 0, {"sf": 9, "bw_khz": 125, "cr": 5, "freq_mhz": mhz})
+                self.assertEqual(st.heard_since(0)[0].get("channel"), want, mhz)
+
+    def test_channel_number_with_wide_bandwidth(self):
+        rd = dict(config.DEFAULTS["radio"], bw_khz=250, rx_channels=[{"mhz": 433.9, "on": True}] + [{}] * 6)
+        self.assertEqual(config.channel_number(rd, 433.775), 1)
+        self.assertIsNone(config.channel_number(rd, 433.9))
+
     def _digi_station(self, d):
         from lora_aprs_pi.sim_radio import SimRadio
         from lora_aprs_pi.station import Station
@@ -267,6 +381,37 @@ class StationHeardTest(unittest.TestCase):
             st._run_digi_jobs()
             self.assertEqual(st.radio.sent_sf, [7])
             self.assertEqual(st.heard_since(0)[0]["sf"], 7)          # the repeat, as listed
+
+    def _channel_station(self, d):
+        st = self._digi_station(d)
+        rows = [{"mhz": 433.575, "on": True}, {"mhz": 433.375, "on": True}] + [{"mhz": None, "on": False}] * 5
+        self.assertEqual(st.change_settings({"radio": {"profile": "rak2287_433", "rx_channels": rows}}), {})
+        st.radio = type(st.radio)()
+        st.radio.begin({"freq_mhz": 433.775, "sf": 12, "bw_khz": 125, "cr": 5, "preamble": 8, "chip_dbm": 20})
+        return st
+
+    def test_repeat_on_the_channel_heard(self):
+        frame = b"<\xff\x01N0TEST-7>APLRT1,WIDE1-1:!3711.55N/12129.43W>Car"
+        with tempfile.TemporaryDirectory() as d:
+            st = self._channel_station(d)
+            for mhz in (433.775, 433.575, 433.375):
+                st._received(frame, -90.0, 8.5, 120, {"sf": 7, "bw_khz": 125, "cr": 5, "freq_mhz": mhz})
+            self.assertEqual(len(st.digi_jobs), 3)                   # once per channel, not once in all
+            for job in st.digi_jobs:
+                job["due"] = 0
+            st._run_digi_jobs()
+            self.assertEqual(st.radio.sent_freq, [433.775, 433.575, 433.375])
+            tx = [e for e in st.heard_since(0) if e["dir"] == "tx"]
+            self.assertEqual(sorted(e.get("channel") or 1 for e in tx), [1, 2, 3])
+            self.assertEqual(sorted(e["freq_mhz"] for e in tx if e.get("channel")), [433.375, 433.575])
+
+    def test_same_packet_twice_on_one_channel_is_repeated_once(self):
+        frame = b"<\xff\x01N0TEST-7>APLRT1,WIDE1-1:!3711.55N/12129.43W>Car"
+        with tempfile.TemporaryDirectory() as d:
+            st = self._channel_station(d)
+            for _ in range(2):
+                st._received(frame, -90.0, 8.5, 120, {"sf": 7, "bw_khz": 125, "cr": 5, "freq_mhz": 433.575})
+            self.assertEqual(len(st.digi_jobs), 1)
 
     def test_repeat_without_heard_sf_uses_setting(self):
         with tempfile.TemporaryDirectory() as d:

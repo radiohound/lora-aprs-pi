@@ -8,7 +8,9 @@ import re
 
 from . import hardware
 from .sx126x import RadioError
-from .sx1302 import channel_plan
+from .sx1302 import MIN_SPACING_HZ, channel_plan, extra_range_mhz
+
+MAX_EXTRA = 7
 
 DEFAULT_PATH = "/etc/lora-aprs-pi/config.json"
 
@@ -47,7 +49,11 @@ DEFAULTS = {
         "bw_khz": 125,
         "cr": 5,
         "power_dbm": 20,              # at the antenna, approximate
-        "rx_extra_mhz": [],           # concentrator only: more frequencies to listen on (SF5-SF12 each)
+        "rx_extra_mhz": [],           # old way: always on; moved into rx_channels when settings are checked
+        # concentrator only: channels 2 to 8, each a frequency and an on/off switch (SF5-SF12 each)
+        # Channels 2 and 3 are suggestions, 200 kHz either side of 433.775, and start unticked.
+        "rx_channels": [{"mhz": 433.575, "on": False}, {"mhz": 433.375, "on": False}]
+                       + [{"mhz": None, "on": False} for _ in range(5)],
         "custom": {k: hardware.PROFILES["custom"][k] for k in hardware.CUSTOM_KEYS},
     },
     "digi": {
@@ -142,29 +148,89 @@ def update(cfg, changes):
 
 
 def _check_extra_channels(rd, errs):
-    """radio.rx_extra_mhz. Only a concentrator uses it, and the web page has no box for it,
-    so with another board it never stops a save."""
+    """radio.rx_channels: channels 2 to 8, each {"mhz", "on"}. Only a concentrator uses them, so
+    with another board a bad row never stops a save. radio.rx_extra_mhz, the old always-on list
+    (also "433.9, 434.1" typed by hand), is moved into the rows when they are all empty."""
     prof = hardware.PROFILES.get(str(rd["profile"]), {})
     used = hardware.is_concentrator(prof)
-    try:
-        extra = rd.get("rx_extra_mhz") or []
-        if isinstance(extra, str):                   # "433.900, 434.855" from a text box
-            extra = [x for x in extra.replace(";", ",").split(",") if x.strip()]
-        extra = [round(float(x), 4) for x in extra]
-        if len(extra) > 7 or not all(math.isfinite(x) for x in extra):
-            raise ValueError
-    except (TypeError, ValueError, OverflowError):
+    rows = rd.get("rx_channels")
+    rows = list(rows) if isinstance(rows, list) else []
+    rows = (rows + [{}] * MAX_EXTRA)[:MAX_EXTRA]
+    old = rd.get("rx_extra_mhz") or []
+    if isinstance(old, str):
+        old = [x for x in old.replace(";", ",").split(",") if x.strip()]
+    rd["rx_extra_mhz"] = []
+    bad = False
+    if not isinstance(old, list) or len(old) > MAX_EXTRA:
+        old, bad = [], True
         if used:
-            errs["radio.rx_extra_mhz"] = "radio.rx_extra_mhz: up to 7 frequencies in MHz"
-        else:
-            rd["rx_extra_mhz"] = []                  # unreadable: drop it
+            errs["radio.rx_extra_mhz"] = f"radio.rx_extra_mhz: up to {MAX_EXTRA} frequencies in MHz"
+    if old and not any(isinstance(r, dict) and r.get("on") for r in rows):
+        rows = [{"mhz": x, "on": True} for x in old] + [{}] * (MAX_EXTRA - len(old))
+    out, on = [], {}
+    for i, row in enumerate(rows):
+        key = f"radio.rx_channels.{i}"
+        row = row if isinstance(row, dict) else {}
+        enabled, raw = row.get("on") in (True, "true", "on", 1), row.get("mhz")
+        mhz = None
+        if raw not in (None, ""):
+            try:
+                mhz = round(float(raw), 4)
+                if not math.isfinite(mhz):
+                    raise ValueError
+            except (TypeError, ValueError, OverflowError):
+                mhz = None
+                if used:
+                    errs[key] = f"Channel {i + 2}: not a frequency in MHz"
+                enabled = False
+        elif enabled:
+            if used:
+                errs[key] = f"Channel {i + 2}: enter a frequency, or turn it off"
+            enabled = False
+        out.append({"mhz": mhz, "on": enabled})
+        if enabled:
+            on[i] = mhz
+    rd["rx_channels"] = out
+    if not used or bad or any(k in errs for k in ("radio.freq_mhz", "radio.sf", "radio.bw_khz")):
         return
-    rd["rx_extra_mhz"] = extra
-    if used and not any(k in errs for k in ("radio.freq_mhz", "radio.sf", "radio.bw_khz")):
+    main = round(float(rd["freq_mhz"]), 4)
+    low, high = extra_range_mhz(main, prof)
+    if float(rd["bw_khz"]) == 125:
+        for i, f in on.items():
+            key = f"radio.rx_channels.{i}"
+            if not low <= f <= high:
+                errs[key] = f"Channel {i + 2}: {f:g} MHz is out of reach; with channel 1 at {main:g} MHz, use {low:.4f} to {high:.4f}"
+                continue
+            earlier = [(1, main)] + [(j + 2, g) for j, g in on.items() if j < i]
+            for num, g in earlier:
+                gap = abs(g - f) * 1e6
+                if gap < 1:
+                    errs[key] = f"Channel {i + 2}: the same frequency as channel {num}"
+                elif gap < MIN_SPACING_HZ - 1:
+                    errs[key] = (f"Channel {i + 2}: only {gap / 1000:g} kHz from channel {num}; "
+                                 f"channels are {MIN_SPACING_HZ // 1000} kHz wide and would overlap")
+                else:
+                    continue
+                break
+    if not any(k.startswith("radio.rx_channels") for k in errs):
         try:
-            channel_plan(rd, prof)                   # the driver's own rule, so the two can't disagree
+            channel_plan(dict(rd, rx_extra_mhz=list(on.values())), prof)   # the driver's own rule
         except RadioError as exc:
-            errs["radio.rx_extra_mhz"] = f"radio.rx_extra_mhz: {exc}"
+            errs["radio.rx_channels"] = f"radio.rx_channels: {exc}"
+
+
+def channel_number(rd, freq_mhz):
+    """Which listening channel (1 = the main frequency, 2 to 8 = the extra rows) a packet
+    heard on freq_mhz came in on; None when it matches none."""
+    f = round(float(freq_mhz), 4)
+    if abs(f - round(float(rd["freq_mhz"]), 4)) < 1e-6:
+        return 1
+    if float(rd["bw_khz"]) != 125:                   # only the main channel is used
+        return None
+    for i, row in enumerate(rd.get("rx_channels") or []):
+        if row.get("on") and row.get("mhz") is not None and abs(row["mhz"] - f) < 1e-6:
+            return i + 2
+    return None
 
 
 def check(cfg):
@@ -255,13 +321,15 @@ def check(cfg):
             raise ValueError
     except (TypeError, ValueError):
         errs["radio.freq_mhz"] = "MHz, 410 to 510 or 850 to 930"
-    for key, allowed in (("sf", range(7, 13)), ("cr", range(5, 9))):
+    concentrator = hardware.is_concentrator(hardware.PROFILES.get(str(rd["profile"]), {}))
+    for key, allowed in (("sf", range(5 if concentrator else 7, 13)), ("cr", range(5, 9))):
         try:
             rd[key] = int(rd[key])
             if rd[key] not in allowed:
                 raise ValueError
         except (TypeError, ValueError):
-            errs["radio." + key] = "Choose a value"
+            errs["radio." + key] = ("SF5 and SF6 need the concentrator board" if key == "sf" and rd[key] in (5, 6)
+                                    else "Choose a value")
     try:
         rd["bw_khz"] = float(rd["bw_khz"])
         if rd["bw_khz"] not in (62.5, 125.0, 250.0, 500.0):
@@ -364,7 +432,8 @@ def radio_settings(cfg):
         "freq_mhz": rd["freq_mhz"], "sf": rd["sf"], "bw_khz": rd["bw_khz"], "cr": rd["cr"],
         "preamble": PREAMBLE, "sync_word": SYNC_WORD,
         "chip_dbm": hardware.chip_power(rd["power_dbm"], prof),
-        "rx_extra_mhz": list(rd.get("rx_extra_mhz") or []),
+        "rx_extra_mhz": [r["mhz"] for r in rd.get("rx_channels") or []
+                         if isinstance(r, dict) and r.get("on") and r.get("mhz") is not None],
     }
 
 
