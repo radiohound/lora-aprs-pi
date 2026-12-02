@@ -179,9 +179,19 @@ modules have not been tried with this version.
 
 ### Extra channels
 
-`radio.rx_extra_mhz` takes up to 7 more frequencies, each set up for SF5 to
-SF12. Automated tests cover how the channels are checked and set up, but
-**reception on an extra channel has not been tried on a radio.**
+The setup page has 8 numbered channels (shown for this board only). **Channel 1**
+is the main frequency: the station sends on it and repeats on it, and it is always
+on. **Channels 2 to 8** are extra frequencies to listen on, each set up for SF5 to
+SF12, with a tick box and a frequency. They start **unticked**, with channel 2 at
+433.575 MHz and channel 3 at 433.375 MHz (200 kHz and 400 kHz below the main
+frequency) as suggestions; change them as you like. Unticked channels keep their
+frequency but are not listened to. The heard list shows the channel number of each
+packet, for example "SF9 on 433.900 MHz (channel 2)".
+
+The page refuses channels closer than 125 kHz to each other, which would overlap,
+and warns below 200 kHz. Automated tests and a browser check cover the page and how
+the channels are checked and set up, but **reception on an extra channel has not
+been tried on a radio.**
 
 The radio is tuned 200 kHz above the main frequency, and every channel has to fit
 around that point. So extra channels can be from **0.5375 MHz below to 0.9375 MHz
@@ -196,29 +206,19 @@ frequency to another. There is no setting to prevent it, other than turning the
 digipeater off. The iGate also passes on packets from every channel. Check that
 your licence and local band plan allow what the station will do.
 
-There is no box for this on the setup page. Edit the settings file with the
-service stopped, keeping a copy:
-
-    sudo systemctl stop lora-aprs-pi
-    sudo cp /etc/lora-aprs-pi/config.json /etc/lora-aprs-pi/config.json.bak
-    sudo nano /etc/lora-aprs-pi/config.json
-    sudo systemctl start lora-aprs-pi
-
-In the `"radio"` section, set for example:
-
-    "rx_extra_mhz": [433.9],
-
-A hand-edited file is not checked when it is loaded. Then look at the log:
+The settings file keeps them as `"rx_channels"` in the `"radio"` section (7 entries,
+for channels 2 to 8). An older `"rx_extra_mhz": [433.9]` list is moved into the
+channels, ticked, the first time settings are checked. After ticking a channel, look
+at the log:
 
     sudo journalctl -u lora-aprs-pi -n 30 --no-pager
 
 The `ready` line should list every channel, such as
-`SF5-SF12 on 433.7750, 433.9000 MHz`. A frequency that doesn't fit is reported
+`SF5-SF12 on 433.7750, 433.5750 MHz`. A frequency that doesn't fit is reported
 there, and the radio retries every 15 seconds without receiving or transmitting
-until it is fixed. If the file is no longer valid JSON, the service will not
-start; put the copy back.
+until it is fixed.
 
-Saving on the setup page keeps the extra channels. Other boards ignore them.
+Other boards ignore the extra channels.
 
 For a first test, **leave the digipeater off.**
 
@@ -271,9 +271,11 @@ C program.
 
 None of these exists yet, and none is promised.
 
-- **Extra channels on the setup page.**
 - **Rules for each channel:** receive and iGate only, repeat on the main
-  frequency, or repeat on the frequency heard.
+  frequency, or repeat on the frequency heard. The step planned first is for
+  every ticked channel to work like channel 1 does now, each on its own, repeating
+  on the channel it was heard on. After that, settings that differ per channel
+  (digipeater mode, SF), and last repeating from one channel to another.
 - **Wider coverage with the second radio.** The module has two radio chips, and
   the code uses one. Using both could place channels farther apart. What the
   433 MHz board and its filtering support would need checking first.

@@ -119,6 +119,18 @@ class ExtraChannelSettingsTest(unittest.TestCase):
         errs, _ = self._errors(profile="rak2287_433", rx_extra_mhz=[433.9] * 8)
         self.assertIn("radio.rx_extra_mhz", errs)
 
+    def test_suggested_channels_start_unticked(self):
+        rows = config.DEFAULTS["radio"]["rx_channels"]
+        self.assertEqual(rows[:2], [{"mhz": 433.575, "on": False}, {"mhz": 433.375, "on": False}])
+        self.assertEqual(rows[2:], [{"mhz": None, "on": False}] * 5)
+        errs, rd = self._errors(profile="rak2287_433")
+        self.assertEqual(errs, {})
+        self.assertEqual(radio_extra(rd), [])                        # nothing listened to until ticked
+        for ticked in ((True, True), (True, False)):
+            cfg_rows = [dict(r, on=on) for r, on in zip(rows, ticked + (False,) * 5)]
+            errs, rd = self._errors(profile="rak2287_433", rx_channels=cfg_rows)
+            self.assertEqual(errs, {}, ticked)
+
     def test_old_list_moves_into_the_rows(self):
         errs, rd = self._errors(profile="rak2287_433", rx_extra_mhz=[433.9, 434.2])
         self.assertEqual(errs, {})

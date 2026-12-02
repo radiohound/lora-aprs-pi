@@ -51,7 +51,9 @@ DEFAULTS = {
         "power_dbm": 20,              # at the antenna, approximate
         "rx_extra_mhz": [],           # old way: always on; moved into rx_channels when settings are checked
         # concentrator only: channels 2 to 8, each a frequency and an on/off switch (SF5-SF12 each)
-        "rx_channels": [{"mhz": None, "on": False} for _ in range(7)],
+        # Channels 2 and 3 are suggestions, 200 kHz either side of 433.775, and start unticked.
+        "rx_channels": [{"mhz": 433.575, "on": False}, {"mhz": 433.375, "on": False}]
+                       + [{"mhz": None, "on": False} for _ in range(5)],
         "custom": {k: hardware.PROFILES["custom"][k] for k in hardware.CUSTOM_KEYS},
     },
     "digi": {
@@ -163,7 +165,7 @@ def _check_extra_channels(rd, errs):
         old, bad = [], True
         if used:
             errs["radio.rx_extra_mhz"] = f"radio.rx_extra_mhz: up to {MAX_EXTRA} frequencies in MHz"
-    if old and not any(isinstance(r, dict) and r.get("mhz") not in (None, "") for r in rows):
+    if old and not any(isinstance(r, dict) and r.get("on") for r in rows):
         rows = [{"mhz": x, "on": True} for x in old] + [{}] * (MAX_EXTRA - len(old))
     out, on = [], {}
     for i, row in enumerate(rows):
