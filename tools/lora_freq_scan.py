@@ -7,12 +7,14 @@ and prints a table, odd frequencies first. Also writes lora_freqs.csv.
 
     python3 lora_freq_scan.py                 # 30 minutes, rotate.aprs2.net:10152
     python3 lora_freq_scan.py --minutes 120 --server noam.aprs2.net
+    python3 lora_freq_scan.py --files ~/devstats/raw/*.txt.gz      # saved feed samples instead
 
 Standard library only. Read-only login (passcode -1), so it never transmits.
 """
 
 import argparse
 import csv
+import gzip
 import re
 import socket
 import time
@@ -54,6 +56,31 @@ def position(info):
     return None
 
 
+PACKET_RE = re.compile(r"([A-Za-z0-9/-]{1,9}>[A-Za-z0-9-]{1,9}[^:]*:.*)")
+
+
+def feed_lines(args):
+    """Lines from saved files (plain or .gz; any timestamp before the packet is skipped) or the live feed."""
+    if args.files:
+        for name in args.files:
+            opener = gzip.open if name.endswith(".gz") else open
+            with opener(name, "rt", encoding="latin-1", errors="replace") as f:
+                for line in f:
+                    m = PACKET_RE.search(line)
+                    if m:
+                        yield m.group(1)
+        return
+    sock = socket.create_connection((args.server, args.port), timeout=60)
+    sock.sendall(b"user N0CALL pass -1 vers lora-freq-scan 0.1\r\n")
+    f = sock.makefile("r", encoding="latin-1", errors="replace")
+    end = time.time() + args.minutes * 60
+    while time.time() < end:
+        line = f.readline()
+        if not line:
+            break
+        yield line
+
+
 def in_na(pos):
     return pos and NA_BOX[0] <= pos[0] <= NA_BOX[1] and NA_BOX[2] <= pos[1] <= NA_BOX[3]
 
@@ -63,19 +90,13 @@ def main():
     ap.add_argument("--server", default="rotate.aprs2.net")
     ap.add_argument("--port", type=int, default=10152, help="10152 = full feed")
     ap.add_argument("--minutes", type=float, default=30)
+    ap.add_argument("--files", nargs="*", help="read saved feed files (.txt or .txt.gz) instead of connecting")
     args = ap.parse_args()
 
     seen = {}                                   # call -> details
     positions = {}                              # call -> last (lat, lon)
-    sock = socket.create_connection((args.server, args.port), timeout=60)
-    sock.sendall(b"user N0CALL pass -1 vers lora-freq-scan 0.1\r\n")
-    f = sock.makefile("r", encoding="latin-1", errors="replace")
-    end = time.time() + args.minutes * 60
     lines = 0
-    while time.time() < end:
-        line = f.readline()
-        if not line:
-            break
+    for line in feed_lines(args):
         lines += 1
         if line.startswith("#") or ">" not in line or ":" not in line:
             continue
