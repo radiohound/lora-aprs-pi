@@ -239,13 +239,33 @@ class TestSend(Base):
         self.assertTrue(self.m.resend(msg["id"], self.clock()))
         self.assertEqual(self.m.thread("N0TEST-7")["messages"][0]["state"], "queued")
 
-    def test_only_one_open_message_per_addressee(self):
+    def test_a_new_message_is_not_held_up_by_an_unacked_one(self):
+        a, _ = self.m.send("N0TEST-7", "first")
+        self.assertEqual(self.air()["id"], a["id"])
+        b, _ = self.m.send("N0TEST-7", "second")             # the first is sent and still unacked
+        self.assertIsNone(self.m.next_tx(self.clock()))      # only the 3 s gap between our messages
+        self.clock.adv(M.MSG_GAP_S + 0.1)
+        self.assertEqual(self.air()["id"], b["id"])          # the second goes now, not after the first's 31 minutes
+        self.rx("N0TEST-7", ME, "ack" + b["number"])
+        self.assertEqual(self.m._find(b["id"])["state"], "acked")
+        self.assertEqual(self.m._find(a["id"])["state"], "sending")   # the first still has its own retries
+
+    def test_the_unacked_message_keeps_its_own_retry_schedule(self):
+        a, _ = self.m.send("N0TEST-7", "first")
+        self.air()
+        b, _ = self.m.send("N0TEST-7", "second")
+        self.clock.adv(M.MSG_GAP_S + 0.1)
+        self.air()
+        self.clock.adv(M.RETRY_S[0] + 1)
+        item = self.m.next_tx(self.clock())
+        self.assertEqual(item["id"], a["id"])                # a's first retry is due, b's is not yet (or later)
+        self.assertEqual(self.m._find(a["id"])["tries"], 1)
+
+    def test_unsent_messages_to_one_station_keep_their_order(self):
         a, _ = self.m.send("N0TEST-7", "first")
         b, _ = self.m.send("N0TEST-7", "second")
         self.assertEqual(self.air()["id"], a["id"])
-        self.clock.adv(M.MSG_GAP_S + 1)
-        self.assertIsNone(self.m.next_tx(self.clock()))      # the second waits for the first to be acked
-        self.rx("N0TEST-7", ME, "ack" + a["number"])
+        self.clock.adv(M.MSG_GAP_S + 0.1)
         self.assertEqual(self.air()["id"], b["id"])
 
     def test_different_addressees_go_one_after_the_other_with_a_gap(self):

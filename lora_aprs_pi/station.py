@@ -559,7 +559,7 @@ class Station:
             log.warning("message not sent: %s", exc)
             m.tx_failed(item, now, hold=300)
             return
-        extra = self._reply_radio(item["to"]) if item["kind"] == "ack" else {}
+        extra = self._radio_for(item["to"])           # acks, messages and retries alike
         on_air = self.radio.transmit(frame, None, **extra)
         if self.events:
             self._feed("tx", self.events.tx(frame, **extra))
@@ -570,9 +570,10 @@ class Station:
         m.tx_done(item, time.time())
         log.info("TX %s %s, %d bytes, %d ms: %s", item["kind"], used, len(frame), on_air * 1000, tnc2.decode())
 
-    def _reply_radio(self, call):
-        """On a multi-SF receiver an ack goes back on the SF (and channel) the message came in on, as a
-        repeat does: the sender is listening there, not on our main SF. {} when that is not known."""
+    def _radio_for(self, call):
+        """On a multi-SF receiver we send to a station on the SF (and channel) it was last heard on, as a
+        repeat does: it is listening there, not necessarily on our main SF. {} when it was not heard
+        that way (a group or bulletin address, a station never heard, or another board type)."""
         call = call.upper()
         with self.lock:
             for e in self.heard:

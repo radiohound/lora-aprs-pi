@@ -125,8 +125,8 @@ thread with chat bubbles, and a box to type in. It follows the APRS message rule
   67 characters (no `{ | ~`). The page shows a delivery state per message: *Waiting to send*, *Sent, try 2 of 6, next try in 1 min*,
   *Delivered* (acked), *Rejected*, *No ack after 6 tries*. Retries start slow because LoRa is slow: 30 s, then 1, 2, 4, 8
   and 16 minutes (about 31 minutes in all), and the page tells you the airtime of the message and its ack at your
-  spreading factor. Messages to one station go one at a time, each after the previous is acked, and two of your messages are
-  never closer than 3 seconds (like a beacon, a message is sent without first checking the channel). Click a message for *Stop retrying*, *Send again*, *Reply* or *Delete*.
+  spreading factor. A message still waiting for its ack never holds up a newer one (each keeps its own retries), and two of your
+  messages are never closer than 3 seconds (like a beacon, a message is sent without first checking the channel). Click a message for *Stop retrying*, *Send again*, *Reply* or *Delete*.
 - **Group text.** *Groups and quick replies* saves lists of callsigns. A group text is sent to every member as their own
   acked message and shown as one ("Delivered 3 of 5"), with each person's state and *Send again to those who missed it*.
   Every person costs a message and an ack on the air, so big groups are slow (the page warns above 8, 12 is the limit).
