@@ -49,6 +49,13 @@ class TestPathRules(unittest.TestCase):
         self.assertEqual(digi.decide(b"N0TEST-7>APLRT1,WIDE1-1:>hi", CALL, "fill-in"),
                          (f"N0TEST-7>APLRT1,{CALL}*:>hi".encode(), None))
         self.assertEqual(digi.decide(f"{CALL}>APLPIK,WIDE1-1:>me".encode(), CALL, "fill-in")[1], "our own packet")
+        # a message (or an ack) addressed to this station is not repeated; one for somebody else still is
+        to_us = f"N0TEST-7>APLRT1,WIDE1-1::{CALL:<9}:ack2".encode()
+        self.assertEqual(digi.decide(to_us, CALL, "fill-in"), (None, "addressed to this station"))
+        self.assertEqual(digi.decide(to_us.replace(CALL.encode(), CALL.lower().encode(), 1), CALL, "fill-in")[1], "addressed to this station")   # case does not matter
+        to_other = b"N0TEST-7>APLRT1,WIDE1-1::N0OTHER-1:ack2"
+        self.assertIsNotNone(digi.decide(to_other, CALL, "fill-in")[0])
+        self.assertIsNotNone(digi.decide(f"N0TEST-7>APLRT1,WIDE1-1:>{CALL} is a status".encode(), CALL, "fill-in")[0])
 
     def test_decide_keeps_the_information_field_byte_for_byte(self):
         info = b">73\xb0 \x00\xff\xfe"                    # Latin-1 degree sign, NUL, not UTF-8

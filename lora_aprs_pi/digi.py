@@ -113,6 +113,8 @@ def decide(tnc2, mycall, mode):
     dest, _, path = rest.partition(",")
     if src.upper() == mycall:
         return None, "our own packet"
+    if info[:1] == b":" and info[1:10].decode("latin-1").strip().upper() == mycall.upper() and info[10:11] == b":":
+        return None, "addressed to this station"       # we have it: a message (or its ack) for us needs no repeating
     path2, reason = new_path(path, mycall, mode)
     if path2 is None:
         return None, reason
