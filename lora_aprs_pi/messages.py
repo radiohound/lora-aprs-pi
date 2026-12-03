@@ -350,11 +350,18 @@ class Messenger:
                     return {"kind": "ack", "to": a["to"], "info": build_info(a["to"], a["text"]), "ref": a}
             if now < self._not_before:
                 return None
-            heads = {}
-            for m in self.messages:               # per addressee only the oldest open message may go: they are sent one at a time
-                if m["dir"] == "out" and m["state"] in ACTIVE:
+            # A message already sent and waiting for its ack keeps its own retry schedule and never holds up a
+            # newer one. Messages not yet sent go to one station in order: only the oldest of them may go.
+            heads, ready = {}, []
+            for m in self.messages:
+                if m["dir"] != "out" or m["state"] not in ACTIVE:
+                    continue
+                if m["state"] == "sending":
+                    if m["next_try"] <= now:
+                        ready.append(m)
+                else:
                     heads.setdefault(m["conv"], m)
-            ready = [m for m in heads.values() if m["next_try"] <= now]
+            ready += [m for m in heads.values() if m["next_try"] <= now]
             if not ready:
                 return None
             m = min(ready, key=lambda x: (x["next_try"], x["id"]))
