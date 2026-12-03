@@ -161,6 +161,34 @@ class TestMessagesStation(unittest.TestCase):
         self.assertTrue(any(m["text"] == "remember me" for m in again.thread("N0GGG-7")["messages"]))
 
 
+class TestAckOnTheSfHeard(unittest.TestCase):
+    """On a multi-SF receiver the ack goes back on the SF the message came in on."""
+
+    def _ack_sf(self, heard, source):
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            st.change_settings({"station": {"callsign": ME}, "beacon": {"latitude": 37.07, "longitude": -121.56}})
+            st.start()
+            try:
+                st._received(rx_frame(source, ME, "hello", "7", path="WIDE1-1"), -50.0, 9.0, None, heard)
+                end = time.time() + 20
+                while time.time() < end and not getattr(st.radio, "sent_sf", None):
+                    time.sleep(0.05)
+                acks = [t for t in (frames.decode(f)["text"] for f in st.radio.sent) if t and b"ack7" in t]
+                self.assertTrue(acks)
+                return st.radio.sent_sf[-1], st.radio.settings["sf"]
+            finally:
+                st.stop()
+
+    def test_ack_uses_the_sf_the_message_was_heard_on(self):
+        heard = {"sf": 5, "bw_khz": 125, "cr": 5, "freq_mhz": 433.775}
+        self.assertEqual(self._ack_sf(heard, "N0AAA-1")[0], 5)
+
+    def test_ack_without_a_multi_sf_report_uses_the_main_sf(self):
+        sent, main = self._ack_sf(None, "N0AAA-2")
+        self.assertEqual(sent, main)
+
+
 class TestNoCallsign(unittest.TestCase):
     def test_nothing_is_sent_without_a_callsign(self):
         with tempfile.TemporaryDirectory() as d:

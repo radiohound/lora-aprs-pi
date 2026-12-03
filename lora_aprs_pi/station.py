@@ -559,15 +559,31 @@ class Station:
             log.warning("message not sent: %s", exc)
             m.tx_failed(item, now, hold=300)
             return
-        on_air = self.radio.transmit(frame, None)
+        extra = self._reply_radio(item["to"]) if item["kind"] == "ack" else {}
+        on_air = self.radio.transmit(frame, None, **extra)
         if self.events:
-            self._feed("tx", self.events.tx(frame))
+            self._feed("tx", self.events.tx(frame, **extra))
         with self.lock:
             self.counts["tx"] += 1
         self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(), "error": None, "source": call,
                         "airtime_ms": round(on_air * 1000), "type": "message", "comment": item["info"][11:], "addressee": item["to"]})
         m.tx_done(item, time.time())
         log.info("TX %s %s, %d bytes, %d ms: %s", item["kind"], used, len(frame), on_air * 1000, tnc2.decode())
+
+    def _reply_radio(self, call):
+        """On a multi-SF receiver an ack goes back on the SF (and channel) the message came in on, as a
+        repeat does: the sender is listening there, not on our main SF. {} when that is not known."""
+        call = call.upper()
+        with self.lock:
+            for e in self.heard:
+                if e.get("dir") == "rx" and (e.get("source") or "").upper() == call:
+                    if e.get("sf") and e.get("bw_khz") == 125:
+                        out = {"sf": e["sf"]}
+                        if e.get("channel") and e["channel"] != 1 and e.get("freq_mhz"):
+                            out["freq_mhz"] = e["freq_mhz"]
+                        return out
+                    return {}
+        return {}
 
     def estimate_message(self, to, text):
         """Bytes and air time of one message and of its ack at the current radio settings (for the Messages page)."""
