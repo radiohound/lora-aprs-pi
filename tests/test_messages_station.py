@@ -189,6 +189,36 @@ class TestAckOnTheSfHeard(unittest.TestCase):
         self.assertEqual(sent, main)
 
 
+class TestMessageOnTheSfHeard(unittest.TestCase):
+    """A message we start, and its retries, go to a station on the SF it was last heard on."""
+
+    def _sent_sf(self, to, heard_from="N0AAA-1"):
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            st.change_settings({"station": {"callsign": ME}, "beacon": {"latitude": 37.07, "longitude": -121.56}})
+            st.start()
+            try:
+                heard = {"sf": 5, "bw_khz": 125, "cr": 5, "freq_mhz": 433.775}
+                pos = aprs.build(heard_from, "WIDE1-1", "!3700.15N/12134.95W[")
+                st._received(frames.encode(pos, "standard")[0], -50.0, 9.0, None, heard)
+                before = len(getattr(st.radio, "sent_sf", []))
+                msg, err = st.messenger.send(to, "hello back")
+                self.assertIsNone(err)
+                end = time.time() + 20
+                while time.time() < end and len(getattr(st.radio, "sent_sf", [])) == before:
+                    time.sleep(0.05)
+                return st.radio.sent_sf[-1], st.radio.settings["sf"]
+            finally:
+                st.stop()
+
+    def test_message_goes_on_the_sf_the_station_was_heard_on(self):
+        self.assertEqual(self._sent_sf("N0AAA-1")[0], 5)
+
+    def test_message_to_a_station_never_heard_uses_the_main_sf(self):
+        sent, main = self._sent_sf("N0ZZZ-9")
+        self.assertEqual(sent, main)
+
+
 class TestNoCallsign(unittest.TestCase):
     def test_nothing_is_sent_without_a_callsign(self):
         with tempfile.TemporaryDirectory() as d:
