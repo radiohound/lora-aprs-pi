@@ -108,7 +108,10 @@ function renderStatus(s) {
   // What the receiver hears between packets. A MeshAdv E22 board on a quiet site reads about -100 dBm
   // (the hill station does); much higher means something near the antenna is drowning out weak stations.
   const nf = r.noise;
-  if (!nf) $("#s-noise").textContent = "Measuring…";
+  if (r.measures_noise === false) {              // the SX1302 concentrator has no idle-channel reading
+    $("#s-noise").textContent = "Not available on this board";
+    $("#s-noise").className = "";
+  } else if (!nf) $("#s-noise").textContent = "Measuring…";
   else {
     const loud = nf.avg_dbm > -85, noisy = nf.avg_dbm > -97;
     $("#s-noise").textContent = `${nf.avg_dbm} dBm over the last ${nf.samples} s (${nf.min_dbm} to ${nf.max_dbm}). `

@@ -703,6 +703,7 @@ class Station:
                     "antenna_dbm": hardware.antenna_power(rs["chip_dbm"], prof),
                     "max_antenna_dbm": hardware.antenna_power(prof["max_chip_dbm"], prof),
                     "noise": self._noise_summary(),
+                    "measures_noise": getattr(self.radio, "measures_noise", True),
                 },
                 "gps": gps,
                 "beacon": {

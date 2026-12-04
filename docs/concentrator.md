@@ -322,7 +322,8 @@ For a first test, **leave the digipeater off.**
 ## Known limits
 
 - One transmission at a time, and no reception while sending.
-- No noise-floor graph: the SX1302 has no idle-channel RSSI reading.
+- No noise floor: the SX1302 has no idle-channel RSSI reading. The page shows
+  "Not available on this board".
 - The MQTT status reports boosted receive gain, a setting that belongs to the
   SX126x boards.
 - SF5 and SF6 sends use a 12-symbol preamble; whether other radios receive them

@@ -300,6 +300,8 @@ class SX1302:
             raise RadioError("lost the output of the concentrator program" + self._why())
         return None
 
+    measures_noise = False                       # the page then says so instead of "Measuring"
+
     def rssi_now(self):
         return None                              # the SX1302 has no idle-channel reading
 

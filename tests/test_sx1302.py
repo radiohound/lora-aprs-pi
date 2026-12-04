@@ -420,6 +420,18 @@ class DriverTest(unittest.TestCase):
             self.radio.poll()
 
 
+class NoiseFloorTest(unittest.TestCase):
+    def test_the_page_is_told_the_concentrator_has_no_noise_reading(self):
+        from lora_aprs_pi.sim_radio import SimRadio
+        from lora_aprs_pi.station import Station
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            st.radio = SimRadio()
+            self.assertTrue(st.status()["radio"]["measures_noise"])
+            st.radio = SX1302(dict(hardware.PROFILES["rak2287_433"], helper=FAKE), gpio=FakeGpio())
+            self.assertFalse(st.status()["radio"]["measures_noise"])
+
+
 class StationHeardTest(unittest.TestCase):
     def test_sf_recorded_with_packet(self):
         from lora_aprs_pi.station import Station
