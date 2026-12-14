@@ -44,29 +44,64 @@ def helper_path():
     return None
 
 
-def channel_plan(settings, prof):
-    """The radio centre and channels for these settings: (center_hz, [multi-SF channel Hz], std or None).
+RADIO_HALF_HZ = 800_000                # an SX1250 receives 1.6 MHz around its centre
 
-    std is (Hz, SF, bandwidth kHz) for the single-SF channel, used when the bandwidth isn't 125 kHz.
-    Raises RadioError when a channel can't be placed."""
+
+def parse_single(text):
+    """'433.175,11,250,2b' -> (Hz, SF, bandwidth kHz, sync word). The sync word is optional (0x12)."""
+    parts = [p.strip() for p in str(text).split(",") if p.strip()]
+    if not 3 <= len(parts) <= 4:
+        raise ValueError("want MHz,SF,BW[,SYNC]")
+    hz = int(round(float(parts[0]) * 1e6))
+    sf, bw = int(parts[1]), int(float(parts[2]))
+    sync = int(parts[3], 16) if len(parts) == 4 else 0x12
+    if not 5 <= sf <= 12 or bw not in (125, 250, 500) or not 0 <= sync <= 0xFF:
+        raise ValueError("SF 5 to 12, bandwidth 125/250/500, sync word one byte in hex")
+    return hz, sf, bw, sync
+
+
+def channel_plan(settings, prof):
+    """The radio centre and channels: (center_hz, [multi-SF channel Hz], std or None).
+
+    std is (Hz, SF, bandwidth kHz, sync word) for the single-SF channel: the radio.rx_single setting
+    (for example MeshCom, '433.175,11,250,2b'), or the main channel when its bandwidth isn't 125 kHz.
+    The centre is placed so every channel fits in the radio's 1.6 MHz, preferring IF_OFFSET_HZ above
+    the main frequency. Raises RadioError when the channels cannot all fit."""
     main = int(round(float(settings["freq_mhz"]) * 1e6))
-    center = main + int(prof.get("if_offset_hz", IF_OFFSET_HZ))
     bw = float(settings["bw_khz"])
     extra = [int(round(float(f) * 1e6)) for f in settings.get("rx_extra_mhz") or []]
     chans, std = [], None
     if bw == 125:
         chans.append(main)
     else:
-        std = (main, int(settings["sf"]), int(bw))
+        std = (main, int(settings["sf"]), int(bw), 0x12)
+    single = settings.get("rx_single")
+    if single:
+        if std:
+            raise RadioError("the single-SF channel is already used by the main channel (its bandwidth "
+                             "is not 125 kHz); clear radio.rx_single or set the bandwidth to 125 kHz")
+        try:
+            std = parse_single(single)
+        except ValueError as exc:
+            raise RadioError(f"radio.rx_single: {exc}") from None
     for f in extra:
         if f not in chans:
             chans.append(f)
     if len(chans) > 8:
         raise RadioError("the concentrator has 8 multi-SF channels; too many extra channels")
-    for f in chans + ([std[0]] if std else []):
-        if abs(f - center) > MAX_IF_HZ:
-            raise RadioError(f"{f / 1e6:.4f} MHz is too far from the radio centre ({center / 1e6:.4f} MHz); "
-                             "keep extra channels within 0.7 MHz of the main frequency")
+
+    # every channel limits the centre to f +/- (radio half-width - channel half-width)
+    limits = [(f, RADIO_HALF_HZ - 62_500) for f in chans]
+    if std:
+        limits.append((std[0], RADIO_HALF_HZ - std[2] * 500))
+    low = max(f - lim for f, lim in limits)
+    high = min(f + lim for f, lim in limits)
+    if low > high:
+        span = max(f for f, _ in limits) - min(f for f, _ in limits)
+        raise RadioError(f"the channels span {span / 1e6:.3f} MHz, more than one radio can hear "
+                         "(about 1.475 MHz for 125 kHz channels, less with a 250 or 500 kHz one)")
+    center = main + int(prof.get("if_offset_hz", IF_OFFSET_HZ))
+    center = min(max(center, low), high)
     return center, chans, std
 
 
@@ -117,7 +152,7 @@ class SX1302:
         for c in chans:
             args += ["--chan", str(c)]
         if std:
-            args += ["--std", "%d,%d,%d" % std]
+            args += ["--std", "%d,%d,%d,%x" % std]
         return args, center, chans, std
 
     def begin(self, settings):
@@ -154,8 +189,8 @@ class SX1302:
             log.info("concentrator %s ready: SF%d-SF%d on %s MHz (radio centre %.4f MHz)", self.eui,
                      self.p.get("sf_min", 5), self.p.get("sf_max", 12), what, center / 1e6)
         if std:
-            log.info("single-SF channel: %.4f MHz SF%d %d kHz (multi-SF needs 125 kHz)",
-                     std[0] / 1e6, std[1], std[2])
+            log.info("single-SF channel: %.4f MHz SF%d %d kHz, sync word 0x%02X",
+                     std[0] / 1e6, std[1], std[2], std[3])
 
     def configure(self, settings):
         """New settings: the concentrator is restarted with the new channel plan."""

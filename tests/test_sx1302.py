@@ -46,12 +46,32 @@ class ChannelPlanTest(unittest.TestCase):
 
     def test_channel_too_far(self):
         with self.assertRaises(RadioError):
-            channel_plan(settings(rx_extra_mhz=[434.855]), self.prof)
+            channel_plan(settings(rx_extra_mhz=[435.4]), self.prof)
+
+    def test_centre_moves_to_fit_a_far_channel(self):
+        center, chans, _ = channel_plan(settings(rx_extra_mhz=[434.855]), self.prof)
+        self.assertTrue(all(abs(f - center) <= 737_500 for f in chans))
+
+    def test_meshcom_and_voice_plan(self):
+        center, chans, std = channel_plan(
+            settings(rx_extra_mhz=[433.575, 433.975, 434.175, 434.375], rx_single="433.175,11,250,2b"), self.prof)
+        self.assertEqual(std, (433_175_000, 11, 250, 0x2B))
+        self.assertLessEqual(abs(std[0] - center), 675_000)            # 250 kHz channel inside the radio
+        self.assertTrue(all(abs(f - center) <= 737_500 for f in chans))
+        self.assertEqual(center, 433_850_000)
+
+    def test_single_channel_and_wide_main_conflict(self):
+        with self.assertRaises(RadioError):
+            channel_plan(settings(bw_khz=250, rx_single="433.175,11,250,2b"), self.prof)
+
+    def test_single_channel_sync_defaults_to_aprs(self):
+        _, _, std = channel_plan(settings(rx_single="433.975,9,125"), self.prof)
+        self.assertEqual(std[3], 0x12)
 
     def test_wide_bandwidth_uses_single_sf_channel(self):
         _, chans, std = channel_plan(settings(bw_khz=250, sf=9), self.prof)
         self.assertEqual(chans, [])
-        self.assertEqual(std, (433_775_000, 9, 250))
+        self.assertEqual(std, (433_775_000, 9, 250, 0x12))
 
 
 class NebraProfileTest(unittest.TestCase):
@@ -222,6 +242,25 @@ class DualSfBeaconTest(unittest.TestCase):
             st._beacon(manual=True)
             self.assertEqual(st.radio.sent_sf, [12, 7])
             self.assertEqual(st.radio.sent[0], st.radio.sent[1])          # the same frame both times
+
+    def test_meshcom_args(self):
+        prof = dict(hardware.PROFILES["rak2287_433"], helper=FAKE)
+        os.environ["FAKE_CONC_ARGS"] = args = tempfile.mktemp()
+        radio = SX1302(prof, gpio=FakeGpio())
+        try:
+            radio.begin(settings(rx_single="433.175,11,250,2b"))
+            self.assertIn("--std 433175000,11,250,2b", open(args).read())
+        finally:
+            radio.close()
+            os.environ.pop("FAKE_CONC_ARGS", None)
+            os.path.exists(args) and os.remove(args)
+
+    def test_rx_single_validated(self):
+        from lora_aprs_pi import config
+        _, errs = config.update(config.load("/nonexistent"), {"radio": {"rx_single": "433.175,13,250"}})
+        self.assertIn("radio.rx_single", errs)
+        cfg, errs = config.update(config.load("/nonexistent"), {"radio": {"rx_single": "433.175,11,250,2b"}})
+        self.assertNotIn("radio.rx_single", errs)
 
     def test_bad_value_refused(self):
         from lora_aprs_pi import config

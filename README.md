@@ -334,8 +334,15 @@ Things to know:
   messages and digipeats are not doubled, and iGates that hear both copies gate
   both (APRS-IS drops the duplicate).
 - **Extra channels:** `radio.rx_extra_mhz` in the settings file takes up to 7
-  more frequencies (each SF5-SF12), within 0.7 MHz of the main frequency, e.g.
-  `[433.9]`. The main channel sits 200 kHz below the radio's centre.
+  more frequencies (each SF5-SF12), all within about 1.475 MHz of each other, e.g.
+  `[433.9]`.
+- **One more channel at any bandwidth:** `radio.rx_single` takes `"MHz,SF,BW[,SYNC]"` for the chip's one
+  single-SF receiver (125, 250 or 500 kHz, one SF), with its own LoRa sync word in hex. For MeshCom in
+  North America: `"rx_single": "433.175,11,250,2b"`. Experimental: the other sync word is set straight in the
+  chip's registers, which Semtech's driver does not offer. MeshCom packets are not LoRa APRS, so they show as
+  undecoded in the heard list for now.
+- **Where the radio is tuned:** the centre is chosen so every channel fits in the radio's 1.6 MHz (about
+  1.475 MHz from the lowest to the highest 125 kHz channel, less with a 250 or 500 kHz channel).
 - **Bandwidth other than 125 kHz:** multi-SF needs 125 kHz, so the station then
   listens on the single-SF channel at the set SF and bandwidth only.
 - **Transmit:** 433.05 to 434.9 MHz (-6 to 27 dBm) or 902 to 928 MHz (12 to

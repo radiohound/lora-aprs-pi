@@ -30,7 +30,9 @@
  *   --center HZ           centre frequency of radio 0 (required)
  *   --rssi-offset DB      board RSSI correction (default -207, RAK2287 433)
  *   --chan HZ             a multi-SF 125 kHz channel; repeat for up to 8
- *   --std HZ,SF,BW_KHZ    the single-SF "LoRa service" channel (125/250/500 kHz)
+ *   --std HZ,SF,BW_KHZ[,SYNC]  the single-SF "LoRa service" channel (125/250/500 kHz); SYNC is its
+ *                         LoRa sync word in hex (default 12, LoRa APRS; MeshCom and Meshtastic use 2b).
+ *                         Only this channel gets the other sync word; the multi-SF channels stay on 0x12.
  *   --sf-min N --sf-max N SFs the multi-SF channels listen for (default 5..12)
  *   --lut LIST            TX gain table: "dBm:pa:pwr_idx,..." (SX1250) or
  *                         "dBm:pa:mix:dac:dig,..." (SX1255/SX1257)
@@ -52,6 +54,7 @@
 #include <unistd.h>
 
 #include "loragw_hal.h"
+#include "loragw_reg.h"
 
 #define MAX_CHAN   LGW_MULTI_NB
 #define RX_MAX     16
@@ -322,6 +325,7 @@ int main(int argc, char **argv) {
     int nchan = 0;
     long std_hz = 0;
     int std_sf = 0, std_bw = 0;
+    unsigned std_sync = 0x12;
     int sf_min = 5, sf_max = 12;
 
     for (int i = 1; i < argc; i++) {
@@ -345,7 +349,9 @@ int main(int argc, char **argv) {
             chans[nchan++] = atol(v);
         }
         else if (!strcmp(a, "--std")) {
-            if (sscanf(v, "%ld,%d,%d", &std_hz, &std_sf, &std_bw) != 3) die("--std wants HZ,SF,BW_KHZ");
+            int got = sscanf(v, "%ld,%d,%d,%x", &std_hz, &std_sf, &std_bw, &std_sync);
+            if (got < 3) die("--std wants HZ,SF,BW_KHZ[,SYNC]");
+            if (std_sync > 0xFF) die("--std sync word is one byte");
         }
         else if (!strcmp(a, "--sf-min")) sf_min = atoi(v);
         else if (!strcmp(a, "--sf-max")) sf_max = atoi(v);
@@ -438,6 +444,16 @@ int main(int argc, char **argv) {
         die("could not start the concentrator: check SPI is on, the reset pin, and that nothing else (a packet forwarder) is using it");
     }
     started = true;
+
+    /* The HAL sets every receiver to the private sync word 0x12. A LoRa sync word byte 0xXY is
+       detected as two peaks at positions 2*X and 2*Y (0x12 -> 2,4; 0x34 -> 6,8), so another word
+       for the single-SF channel (0x2b -> 4,22) is two register writes. */
+    if (std_hz && std_sync != 0x12) {
+        int e = lgw_reg_w(SX1302_REG_RX_TOP_LORA_SERVICE_FSK_FRAME_SYNCH0_PEAK1_POS, (int32_t)((std_sync >> 4) * 2));
+        e |= lgw_reg_w(SX1302_REG_RX_TOP_LORA_SERVICE_FSK_FRAME_SYNCH1_PEAK2_POS, (int32_t)((std_sync & 0x0F) * 2));
+        if (e != LGW_REG_SUCCESS) die("could not set the single-SF channel's sync word");
+        fprintf(stderr, "INFO: single-SF channel listens for sync word 0x%02X\n", std_sync);
+    }
 
     uint64_t eui = 0;
     lgw_get_eui(&eui);

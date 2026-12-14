@@ -46,6 +46,7 @@ DEFAULTS = {
         "cr": 5,
         "power_dbm": 20,              # at the antenna, approximate
         "rx_extra_mhz": [],           # concentrator only: more frequencies to listen on (SF5-SF12 each)
+        "rx_single": "",              # concentrator only: one more channel, "MHz,SF,BW[,SYNC]", e.g. MeshCom "433.175,11,250,2b"
         "custom": {k: hardware.PROFILES["custom"][k] for k in hardware.CUSTOM_KEYS},
     },
     "digi": {
@@ -253,11 +254,21 @@ def check(cfg):
         if isinstance(extra, str):                   # "433.900, 434.855" from a text box
             extra = [x for x in extra.replace(";", ",").split(",") if x.strip()]
         extra = [round(float(x), 4) for x in extra]
-        if len(extra) > 7 or any(abs(x - rd["freq_mhz"]) > 0.7 for x in extra):
+        if len(extra) > 7 or any(abs(x - rd["freq_mhz"]) > 1.4 for x in extra):
             raise ValueError
         rd["rx_extra_mhz"] = extra
     except (TypeError, ValueError, KeyError):
-        errs["radio.rx_extra_mhz"] = "Up to 7 frequencies in MHz, within 0.7 MHz of the main one"
+        errs["radio.rx_extra_mhz"] = "Up to 7 frequencies in MHz, within 1.4 MHz of the main one"
+    try:
+        single = str(rd.get("rx_single") or "").strip()
+        if single:
+            from .sx1302 import parse_single
+            hz = parse_single(single)[0]
+            if abs(hz / 1e6 - rd["freq_mhz"]) > 1.4:
+                raise ValueError
+        rd["rx_single"] = single
+    except (TypeError, ValueError, KeyError):
+        errs["radio.rx_single"] = "MHz,SF,BW[,SYNC], e.g. 433.175,11,250,2b, within 1.4 MHz of the main frequency"
     try:
         rd["power_dbm"] = int(float(rd["power_dbm"]))
     except (TypeError, ValueError):
@@ -350,6 +361,7 @@ def radio_settings(cfg):
         "preamble": PREAMBLE, "sync_word": SYNC_WORD,
         "chip_dbm": hardware.chip_power(rd["power_dbm"], prof),
         "rx_extra_mhz": list(rd.get("rx_extra_mhz") or []),
+        "rx_single": rd.get("rx_single") or "",
     }
 
 
