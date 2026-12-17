@@ -16,7 +16,7 @@ from .sx126x import RadioError
 
 log = logging.getLogger("station")
 
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 DIGI_DELAY_S = (0.5, 2.0)      # random wait before repeating, so digipeaters don't all key up at once
 FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15
@@ -159,6 +159,9 @@ class Station:
     def _open_radio(self):
         with self.lock:
             prof, settings = config.radio_settings(self.cfg)
+        wrong = None if self.simulate else hardware.wrong_pi(prof)
+        if wrong:                                    # before any pin is touched; a new install starts as a MeshAdv
+            raise RadioError(wrong)
         if self.simulate:
             from .sim_radio import SimRadio
             radio = SimRadio(prof)
@@ -616,8 +619,9 @@ class Station:
         with self.lock:
             old = self.cfg
             new, errs = config.update(old, changes)
-            if new["radio"]["profile"] != old["radio"]["profile"] and not self.simulate:
-                wrong = hardware.wrong_pi(hardware.PROFILES.get(new["radio"]["profile"], {}))
+            board_changed = any(new["radio"][k] != old["radio"][k] for k in ("profile", "custom"))
+            if board_changed and not self.simulate:
+                wrong = hardware.wrong_pi(hardware.resolve(new["radio"]))
                 if wrong:
                     errs["radio.profile"] = wrong
             if errs:

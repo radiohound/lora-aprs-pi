@@ -5,9 +5,12 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
-from lora_aprs_pi import aprs, config, frames, gps
+from lora_aprs_pi import aprs, config, frames, gps, hardware
 from lora_aprs_pi.station import Station
+from lora_aprs_pi.sx126x import RadioError
+
 
 class TestFrames(unittest.TestCase):
     PKT = b"N0CALL-7>APLPIK,WIDE1-1:!3704.20N/12133.80W>trail test"
@@ -199,6 +202,36 @@ class TestStation(unittest.TestCase):
         self.wait_for(lambda: self.st.status()["radio"]["state"] == "ok")
         self.assertEqual(self.st.change_settings({"beacon": {"comment": "x"}}), {})
         self.assertEqual(self.st.status()["radio"]["state"], "ok")
+
+    def test_nebra_outdoor_refuses_every_other_board(self):
+        nebra = mock.patch.object(hardware, "is_nebra_outdoor", return_value=True)
+        model = mock.patch.object(hardware, "pi_model", return_value="Raspberry Pi Compute Module 3 Rev 1.0")
+        with nebra, model:
+            for name, prof in hardware.PROFILES.items():
+                wrong = hardware.wrong_pi(hardware.resolve({"profile": name, "custom": {"cs": 21}}))
+                self.assertEqual(wrong is None, prof.get("hat") == "nebra_outdoor1", name)
+            for hats in (hardware.LORA_HATS, hardware.CONCENTRATOR_HATS):
+                for name, hat in hats.items():
+                    self.assertEqual(hardware.wrong_pi(hat) is None, name == "nebra_outdoor1", name)
+            free = {"cs": 8, "reset": 5, "irq": 6, "busy": 4, "tx_en": -1, "rx_en": 12}      # none of the slot's pins
+            self.assertIsNone(hardware.wrong_pi(hardware.resolve({"profile": "custom", "custom": free})))
+            self.st.stop()
+            self.st.simulate = False
+            with mock.patch("lora_aprs_pi.sx126x.SX126x") as driver, self.assertRaises(RadioError) as cm:
+                self.st._open_radio()                                # what a new install is set to
+            driver.assert_not_called()                               # so no pin was touched
+            self.assertIn("Nebra Outdoor Gen 1 miner", str(cm.exception))
+            errs = self.st.change_settings({"radio": {"profile": "rak2287_433"}})
+            self.assertIn("gateway module", errs["radio.profile"])
+            self.assertEqual(self.st.change_settings({"radio": {"profile": "nebra_e106_433"}}), {})
+
+    def test_other_pis_are_not_taken_for_a_nebra(self):
+        for model, spi, want in (("Raspberry Pi 4 Model B Rev 1.4", True, False), ("", True, False),
+                                 ("Raspberry Pi Compute Module 3 Rev 1.0", False, False),
+                                 ("Raspberry Pi Compute Module 3 Plus Rev 1.0", True, True)):
+            with mock.patch.object(hardware, "pi_model", return_value=model), \
+                    mock.patch("lora_aprs_pi.hardware.os.path.exists", return_value=spi):
+                self.assertEqual(hardware.is_nebra_outdoor(), want, model)
 
     def test_comment_every_n_beacons(self):
         self._setup_beacon(comment="Hill digi", comment_every=3)

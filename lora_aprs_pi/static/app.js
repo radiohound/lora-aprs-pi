@@ -382,11 +382,13 @@ function showBoardResult() {
     if (out.textContent !== text) out.textContent = text;          // unchanged text isn't read out again
     out.className = `board-result ${cls}`;
   };
+  $("#board-hint").hidden = false;
   if ($("#profiles").value !== r.profile) { say("muted", "Save to try this board."); return; }
   if (r.state === "error") say("bad", r.error);
   else if (r.state !== "ok") say("muted", "Trying the radio…");
   else if (lastStatus.simulate) say("muted", "Simulated radio: no board is in use.");
   else say("good", "Radio found and working.");
+  $("#board-hint").hidden = $("#board-hint").textContent === `${out.textContent}.`;      // never the same words twice
   if (radioSaved && (r.state === "error" || r.state === "ok")) {
     radioSaved = false;
     $("#save-msg").className = r.state === "error" ? "save-msg bad" : "save-msg";

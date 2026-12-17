@@ -18,6 +18,8 @@ must not have the chip driven above about 8 to 9 dBm. The 30 dBm modules
 22 dBm. The gains are approximate: measure your own output if it matters.
 """
 
+import os
+
 # Labels: a board's names only the board and a module's only the radio module, even where the maker
 # sells a HAT under its module's name. "about" is the small print: what it is sold as, band, power.
 
@@ -143,11 +145,28 @@ def pi_model():
         return ""
 
 
+SPI1_3CS_PINS = range(16, 22)         # what dtoverlay=spi1-3cs uses: three chip selects, MISO, MOSI, SCLK
+
+
+def is_nebra_outdoor():
+    """A Compute Module 3 with the SPI port of the Nebra Outdoor's concentrator slot turned on."""
+    return "Compute Module 3" in pi_model() and os.path.exists("/dev/spidev1.2")
+
+
 def wrong_pi(prof):
     """Why this board must not be used on this computer, or None. A board that needs a certain Pi
-    is refused when the model can't be read: its pins may belong to something else."""
+    is refused when the model can't be read: its pins may belong to something else.
+
+    On the Nebra Outdoor it's the other way round: the other HATs' pins are its concentrator's
+    SPI port. A board with typed-in pins is refused there only when it uses one of those."""
     need = prof.get("only_model")
-    return prof["wrong_model"] if need and need not in pi_model() else None
+    if need:
+        return prof["wrong_model"] if need not in pi_model() else None
+    if is_nebra_outdoor() and ("cs" not in prof or prof.get("hat") or is_concentrator(prof)
+                               or any(prof.get(k, -1) in SPI1_3CS_PINS for k in PIN_KEYS)):
+        return ("This Pi is a Nebra miner, and this board would take over the pins of its gateway module. "
+                "Choose Nebra Outdoor Gen 1 miner")
+    return None
 
 
 def resolve(radio_cfg):

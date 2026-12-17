@@ -113,6 +113,8 @@ Elecrow sell with their HATs are for 868 or 915 MHz and are not supported.
   Seeed and Elecrow HATs it is an output of another chip.
 - **The Nebra miner choice works only on a Compute Module 3.** On ordinary Pis GPIO 38
   belongs to the WiFi, so the software refuses before touching it.
+- **On the Nebra miner only that choice works.** The other HATs' pins are its concentrator's SPI
+  port, so the software refuses them there.
 - **Not supported:** boards with the older SX1301 chip (RAK2245, RAK2247, RAK831, RAK833,
   iC880A, and the Nebra's own 915 MHz module, the GL5712), and USB modules.
 - **Waveshare and Dragino PG1302 HATs** are left out because their pins are not confirmed.
