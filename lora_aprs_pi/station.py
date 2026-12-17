@@ -16,7 +16,7 @@ from .sx126x import RadioError
 
 log = logging.getLogger("station")
 
-VERSION = "0.5.3"
+VERSION = "0.5.4"
 DIGI_DELAY_S = (0.5, 2.0)      # random wait before repeating, so digipeaters don't all key up at once
 FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15

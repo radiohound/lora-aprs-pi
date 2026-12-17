@@ -152,7 +152,9 @@ function renderStatus(s) {
   } else {
     const n = s.network;
     $("#s-net").textContent = n.mode === "hotspot" ? `Hotspot "${n.ssid}" at ${n.ip}`
-      : n.mode === "client" ? `${n.ssid}, ${n.ip || "no address yet"}` : (n.note || "Not connected");
+      : n.mode === "client" ? `${n.ssid}, ${n.ip || "no address yet"}`
+      : n.ethernet ? "not connected" : (n.note || "Not connected");
+    if (n.ethernet) $("#s-net").textContent = `Ethernet, ${n.ethernet}. WiFi: ${$("#s-net").textContent}`;
   }
 
   const b = s.beacon;
@@ -700,8 +702,12 @@ function renderWifi(w) {
     $("#w-state").textContent = `Connected to ${w.ssid}` + (w.ip ? ` at ${w.ip}` : "") + ".";
     if (w.hostname) { help.hidden = false; help.textContent = `On this network the page is at http://${w.hostname}.local or http://${w.ip}`; }
   } else {
-    $("#w-state").textContent = "Not connected to WiFi.";
+    $("#w-state").textContent = w.adapter === false ? "No WiFi adapter found." : "Not connected to WiFi.";
   }
+  if (w.ethernet) $("#w-state").textContent += ` Ethernet is connected: this page is also at http://${w.ethernet}.`;
+  const no = w.can_hotspot === false;
+  $("#w-no-hotspot").hidden = !no || w.adapter === false;
+  $("#w-hotspot").hidden = $("#w-hotspot-hint").hidden = no;
 }
 
 $("#w-scan").addEventListener("click", async () => {

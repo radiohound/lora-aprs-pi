@@ -416,7 +416,10 @@
     </form>
 
     <h2>Hotspot</h2>
-    <p class="hint">When the Pi can't join a known network it starts its own hotspot, so a phone can reach this page.</p>
+    <p class="hint" id="w-hotspot-hint">When the Pi has no Ethernet and can't join a known network, it starts its own hotspot, so a phone can reach this page.</p>
+    <p class="bad-note" id="w-no-hotspot" hidden>This Pi's WiFi adapter can't be a hotspot. If you move the Pi, or your
+      WiFi name or password changes, you'll need an Ethernet cable to reach this page. Another USB WiFi adapter, one
+      that can be an access point on Linux, also solves it.</p>
     <form id="w-hotspot">
       <label>Hotspot name <input name="wifi.hotspot_ssid" maxlength="32"></label>
       <label>Hotspot password (leave empty to keep it) <input name="wifi.hotspot_password" type="password" autocomplete="new-password" minlength="8"></label>

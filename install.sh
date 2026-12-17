@@ -113,7 +113,7 @@ echo "Done."
 [ -n "$IP" ] || IP="<this Pi's address>"
 echo "Open  http://$HOST.local  or  http://$IP  on a phone or computer"
 echo "on the same network, set your callsign, and save."
-echo "If the Pi can't join WiFi it starts the hotspot \"LoRa-APRS-Pi\" (password loraaprs);"
+echo "If the Pi has no Ethernet and can't join WiFi it starts the hotspot \"LoRa-APRS-Pi\" (password loraaprs);"
 echo "join it and the setup page opens."
 if [ "$REBOOT" = yes ]; then
   echo

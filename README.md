@@ -11,8 +11,8 @@ A LoRa APRS station for a Raspberry Pi with a LoRa HAT, set up from your phone.
 - Works as a digipeater: fill-in (WIDE1-1) or wide area (WIDE1-1 and WIDE2-N).
 - Shows when a digipeater repeats your beacon.
 - Everything is set from a web page that works on a phone, with no internet needed.
-- If the Pi can't join WiFi, it starts its own hotspot. Join it from your phone
-  and the setup page opens by itself.
+- If the Pi has no Ethernet and can't join WiFi, it starts its own hotspot. Join it
+  from your phone and the setup page opens by itself.
 
 This version is a beacon station, receiver, receive-only iGate and digipeater.
 Gating messages from APRS-IS back to RF is planned next.
@@ -401,9 +401,11 @@ Logs: `journalctl -u lora-aprs-pi -f`
 - **"SPI isn't on yet"**: restart the Pi after installing.
 - **"GPIO nn is in use by another program"**: something else is using the HAT,
   such as meshtasticd or Dire Wolf with LoRa. Stop it first.
-- **No hotspot appears**: WiFi needs a country set
+- **No hotspot appears**: there is none while an Ethernet cable is connected; use the
+  Pi's Ethernet address. WiFi needs a country set
   (`sudo raspi-config` → Localisation → WLAN country), and NetworkManager, which
-  Raspberry Pi OS Bookworm uses by default.
+  Raspberry Pi OS Bookworm uses by default. Some USB WiFi adapters can't be a hotspot,
+  the one in a Nebra miner included; the WiFi page says so.
 - **Nothing heard**: check the antenna, and that the frequency, SF, bandwidth and
   coding rate match the stations around you.
 - **aprs.fi credits another iGate for a packet this station gated**: APRS-IS keeps
