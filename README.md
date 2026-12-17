@@ -426,7 +426,8 @@ Logs: `journalctl -u lora-aprs-pi -f`
   channel itself is fine.
 - **GPS step fails**: "not connected" is the device name (try the buttons under the box, or
   unplug and plug in again); "no data" or "garbled" is the baud rate (USB `ttyACM` GPSes
-  ignore it; `ttyUSB` and `serial0` ones usually want 9600). With no GPS at the site, leave
+  ignore it; `ttyUSB` and `serial0` ones usually want 9600). The GPS inside the first Nebra miners
+  [needs its port turned on](docs/concentrator.md#the-gps-on-the-first-nebra-miners). With no GPS at the site, leave
   the device box empty.
 
 ## Licence

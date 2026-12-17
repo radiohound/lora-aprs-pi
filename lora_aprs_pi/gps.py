@@ -49,10 +49,16 @@ def _coord(value, hemi, width):
 
 
 def serial_ports():
-    """Serial devices a GPS may be on: USB GPS (ttyACM, ttyUSB) and the Pi's own UART."""
+    """Serial devices a GPS may be on: USB GPS (ttyACM, ttyUSB) and the Pi's own UARTs. /dev/serial0
+    is the one on the 40-pin header; /dev/ttyS0 is offered when it's another one, as on a Nebra miner
+    with dtoverlay=uart1 for the GPS on its mainboard."""
     import glob
     found = sorted(glob.glob("/dev/ttyACM*")) + sorted(glob.glob("/dev/ttyUSB*"))
-    return found + [p for p in ("/dev/serial0",) if os.path.exists(p)]
+    if os.path.exists("/dev/serial0"):
+        found.append("/dev/serial0")
+    if os.path.exists("/dev/ttyS0") and os.path.realpath("/dev/serial0") != "/dev/ttyS0":
+        found.append("/dev/ttyS0")
+    return found
 
 
 def new_fix():

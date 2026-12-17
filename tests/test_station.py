@@ -183,6 +183,17 @@ class TestStation(unittest.TestCase):
         self.assertEqual(errs, {})
         self.st.radio_dirty = False
 
+    def test_serial_ports_offered_once_each(self):
+        def ports(there, serial0):
+            with mock.patch("glob.glob", return_value=[]), \
+                    mock.patch("lora_aprs_pi.gps.os.path.exists", side_effect=lambda p: p in there), \
+                    mock.patch("lora_aprs_pi.gps.os.path.realpath", return_value=serial0):
+                return gps.serial_ports()
+        both = ["/dev/serial0", "/dev/ttyS0"]
+        self.assertEqual(ports(both, "/dev/ttyAMA0"), both)                      # a Nebra with uart1 turned on
+        self.assertEqual(ports(both, "/dev/ttyS0"), ["/dev/serial0"])            # a Pi 4: the same port twice
+        self.assertEqual(ports(["/dev/serial0"], "/dev/ttyAMA0"), ["/dev/serial0"])
+
     def test_result_shown_is_always_the_saved_boards(self):
         self.wait_for(lambda: self.st.status()["radio"]["state"] == "ok")
         self.st.stop()                                               # drive it by hand from here

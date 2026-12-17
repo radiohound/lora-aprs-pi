@@ -411,7 +411,8 @@ function showBoardHints(p) {
 function showSerialPorts(ports) {
   const box = $("[name='gps.device']");
   $("#gps-hint").textContent = ports.length
-    ? "Found on this Pi (tap one to use it). A USB GPS is usually /dev/ttyACM0 or /dev/ttyUSB0."
+    ? "Found on this Pi (tap one to use it). A USB GPS is usually /dev/ttyACM0 or /dev/ttyUSB0; one on a HAT is /dev/serial0"
+      + (ports.includes("/dev/ttyS0") ? "; the one inside a Nebra miner is /dev/ttyS0." : ".")
     : "No serial device found: plug in the GPS and reload this page. A USB GPS is usually /dev/ttyACM0 or /dev/ttyUSB0; one wired to the Pi's pins is /dev/serial0.";
   $("#gps-ports").replaceChildren(...ports.map((p) => {
     const b = el("button", "quiet", p);

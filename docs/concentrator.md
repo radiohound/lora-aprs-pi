@@ -142,8 +142,33 @@ Gen 1 miner** as the board and the **E106** as the module. The module is on `/de
 - **Tried in December 2026**, on one Nebra at 433.775 MHz: receiving SF12 (the weakest
   packet at an SNR of -9.25 dB) and SF5, beacons, messages in both directions, and the
   station starting by itself after a reboot.
-- **Not tried yet:** the digipeater on this board, SF6 to SF11, extra channels, the Nebra's
-  GPS, measured output power, long runs.
+- **Ran overnight**, about 9 hours and 270 packets, without the radio restarting.
+- **Not tried yet:** the digipeater on this board, SF6 to SF11, extra channels, a position from
+  the Nebra's GPS, measured output power.
+
+### The GPS on the first Nebra miners
+
+The first batch of Outdoor miners has a GPS soldered to the mainboard: a silver u-blox NEO-6M
+about 16 x 12 mm, next to the word **GPS**. Nebra's own software never used it, and later miners
+don't have it. It is on a serial port of its own, GPIO 32 and 33. Turn that on once, then reboot:
+
+    echo 'dtoverlay=uart1,txd1_pin=32,rxd1_pin=33' | sudo tee -a /boot/firmware/config.txt
+    sudo reboot
+
+On the setup page, under GPS, choose **/dev/ttyS0** at **9600** baud. (`/dev/serial0` is the
+40-pin header, so nothing arrives there.)
+
+To see whether the GPS is sending, with or without an antenna:
+
+    sudo stty -F /dev/ttyS0 9600 raw -echo; sudo timeout 4 cat /dev/ttyS0
+
+Lines starting with `$GP` mean it works. Without an antenna they hold no position.
+
+For a position it needs an active GPS antenna on the small U.FL connector beside it (X4), with a
+view of the sky; inside the metal case it hears little. Connect it with the power off.
+
+*Tried in December 2026 on one miner: the GPS sends at 9600 baud. No antenna was connected, so a
+position has not been tried.*
 
 ## How it behaves
 
