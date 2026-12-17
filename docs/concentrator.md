@@ -74,8 +74,8 @@ again:
 
 On the setup page:
 
-1. **Board:** choose **Gateway concentrator**, then your **HAT** and your
-   **module** (for this page's parts, the RAK Pi HAT and the RAK2287). The default
+1. **Board:** choose your HAT, then the **module** on it (for this page's
+   parts, the RAK Pi HAT and the RAK2287). The default
    is a different board, and until this is changed the page reports that the radio
    did not answer over SPI. See [HATs and modules](#hats-and-modules).
 2. **Callsign:** your own.
@@ -128,8 +128,8 @@ The slot is on a different SPI port from the RAK HAT. Turn that on once, then re
     echo 'dtoverlay=spi1-3cs' | sudo tee -a /boot/firmware/config.txt
     sudo reboot
 
-Install with `CONCENTRATOR=1` as above. On the setup page choose **Gateway concentrator**,
-then the **Nebra Outdoor Gen 1 miner** and the **E106**. The module is on `/dev/spidev1.2`, with its reset on GPIO 38.
+Install with `CONCENTRATOR=1` as above. On the setup page choose the **Nebra Outdoor
+Gen 1 miner** as the board and the **E106** as the module. The module is on `/dev/spidev1.2`, with its reset on GPIO 38.
 
 - **Power figures are labels, not measurements.** Ebyte's manual gives no table of power
   settings. RAK's is used, which has the same numbers as Semtech's for its 490 MHz reference

@@ -321,11 +321,10 @@ async function loadSettings() {
   const list = (id, entries) => $(id).replaceChildren(...entries.map(([k, label]) => { const o = el("option", "", label); o.value = k; return o; }));
   const profiles = Object.entries(options.profiles);
   list("#profiles", profiles.map(([k, p]) => [k, p.label]));       // what is saved; the lists below set it
-  const single = profiles.filter(([, p]) => !p.hat).map(([k, p]) => [k, p.label]);
-  list("#board", [...single.filter(([k]) => k !== "custom"),
-    ["concentrator", "Gateway concentrator (SX1302 module on a HAT) - hears SF5 to SF12 at once"],
-    ...single.filter(([k]) => k === "custom")]);
-  list("#hat", Object.entries(options.hats).map(([k, h]) => [k, h.label]));
+  const group = (label, entries) => { const g = el("optgroup"); g.label = label; g.append(...entries.map(([k, text]) => { const o = el("option", "", text); o.value = k; return o; })); return g; };
+  $("#board").replaceChildren(
+    group("One spreading factor at a time", profiles.filter(([, p]) => !p.hat).map(([k, p]) => [k, p.label])),
+    group("Gateway HATs (SX1302): hear SF5 to SF12 at once", Object.entries(options.hats).map(([k, h]) => [k, h.label])));
   list("#module", Object.entries(options.modules).map(([k, m]) => [k, m.label]));
   const sym = $("#symbols");
   sym.replaceChildren(...Object.entries(options.symbols).map(([k, label]) => { const o = el("option", "", `${label} (${k})`); o.value = k; return o; }));
@@ -350,29 +349,32 @@ async function loadSettings() {
   boardChanged();
 }
 
-// The saved board is one name ("radio.profile"). The page shows it as a board, or for a concentrator
-// as "concentrator" plus its HAT and its module.
+// The saved board is one name ("radio.profile"). For a gateway HAT the page shows it as two: the
+// HAT, in the board list, and the module on it.
 function showBoard() {
   const p = options.profiles[$("#profiles").value];
   if (!p) return;
-  $("#board").value = p.hat ? "concentrator" : $("#profiles").value;
-  if (p.hat) { $("#hat").value = p.hat; $("#module").value = p.module; }
-  for (const o of $("#hat").options) {               // a HAT that can't be on this Pi can't be picked
-    o.disabled = !!options.hats[o.value].wrong_pi && o.value !== p.hat;
+  $("#board").value = p.hat || $("#profiles").value;
+  if (p.hat) $("#module").value = p.module;
+  for (const o of $("#board").options) {             // a HAT that can't be on this Pi can't be picked
+    const hat = options.hats[o.value];
+    o.disabled = !!hat && !!hat.wrong_pi && o.value !== p.hat;
   }
 }
 
-function boardPicked() {
+function boardPicked(e) {
   if (!options) return;
   clearError($("#profiles"));
-  if ($("#board").value === "concentrator") {
-    if (options.hats[$("#hat").value].wrong_pi) {
-      $("#hat").value = Object.keys(options.hats).find((k) => !options.hats[k].wrong_pi);
-    }
-    $("#profiles").value = Object.keys(options.profiles).find((k) => options.profiles[k].hat === $("#hat").value
-      && options.profiles[k].module === $("#module").value);
+  const board = $("#board").value;
+  if (options.hats[board]) {
+    const pairs = Object.entries(options.profiles).filter(([, p]) => p.hat === board);
+    // a newly picked HAT starts with the module it has been tried with, if there is one
+    const [name, p] = (e.target.id === "board" && pairs.find(([, p]) => p.tried))
+      || pairs.find(([, p]) => p.module === $("#module").value);
+    $("#profiles").value = name;
+    $("#module").value = p.module;
   } else {
-    $("#profiles").value = $("#board").value;
+    $("#profiles").value = board;
   }
   boardChanged();
 }
@@ -600,7 +602,7 @@ function boardChanged() {
   $("#power-hint").textContent =
     `The chip will be set to ${chip} dBm, about ${chip + gain} dBm at the antenna. This board goes up to about ${maxChip + gain} dBm.`;
 }
-for (const id of ["#board", "#hat", "#module"]) $(id).addEventListener("change", boardPicked);
+for (const id of ["#board", "#module"]) $(id).addEventListener("change", boardPicked);
 $("[name='radio.power_dbm']").addEventListener("input", boardChanged);
 $("#custom-pins").addEventListener("input", boardChanged);
 
