@@ -341,6 +341,10 @@ sudo reboot
 what has been tested, extra receive frequencies, troubleshooting and ideas for
 later.
 
+The setup page also lists a few other SX1302 HATs, the Ebyte E106-433G27P2 module, and
+the Nebra Outdoor Gen 1 miner: see
+[HATs and modules](docs/concentrator.md#hats-and-modules).
+
 ## Reaching it from elsewhere
 
 - **On the same network**: `http://<pi-name>.local`, or its address (`hostname -I` on the

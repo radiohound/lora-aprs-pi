@@ -4,6 +4,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from lora_aprs_pi import config, hardware, power
 from lora_aprs_pi.sx126x import RadioError
@@ -207,6 +208,40 @@ class PowerAndBandwidthTest(unittest.TestCase):
             channel_plan(settings(bw_khz=62.5), self.prof)
 
 
+class HatAndModuleTest(unittest.TestCase):
+    def test_saved_names_still_mean_the_same_boards(self):
+        rak, nebra = hardware.PROFILES["rak2287_433"], hardware.PROFILES["nebra_e106_433"]
+        self.assertEqual((rak["spi_bus"], rak["spi_dev"], rak["reset"], rak["power_en"], rak["max_chip_dbm"]),
+                         (0, 0, 17, -1, 27))
+        self.assertEqual((nebra["spi_bus"], nebra["spi_dev"], nebra["reset"], nebra["power_en"],
+                          nebra["max_chip_dbm"]), (1, 2, 38, -1, 14))
+
+    def test_every_pairing_exists_once(self):
+        pairs = [(p["hat"], p["module"]) for p in hardware.PROFILES.values() if p.get("hat")]
+        want = [(h, m) for h in hardware.CONCENTRATOR_HATS for m in hardware.CONCENTRATOR_MODULES]
+        self.assertEqual(sorted(pairs), sorted(want))
+        self.assertEqual(len([p for p in hardware.PROFILES.values() if p.get("hat") and p["tried"]]), 2)
+
+    def test_hat_gives_the_pins_and_module_the_power(self):
+        for p in hardware.PROFILES.values():
+            if p.get("hat"):
+                hat, mod = hardware.CONCENTRATOR_HATS[p["hat"]], hardware.CONCENTRATOR_MODULES[p["module"]]
+                self.assertEqual((p["reset"], p["power_en"]), (hat["reset"], -1))
+                self.assertEqual((p["tx_lut"], p["max_chip_dbm"]), (mod["tx_lut"], mod["max_chip_dbm"]))
+                self.assertEqual(max(r[0] for r in p["tx_lut"]), p["max_chip_dbm"])
+
+    def test_setup_page_refuses_the_nebra_on_another_pi(self):
+        from lora_aprs_pi.station import Station
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"))
+            pick = {"radio": {"profile": "nebra_e106_433"}}
+            with mock.patch.object(hardware, "pi_model", return_value="Raspberry Pi 4 Model B Rev 1.4"):
+                self.assertIn("only for the Nebra miner", st.change_settings(pick)["radio.profile"])
+                self.assertEqual(st.settings()["radio"]["profile"], hardware.DEFAULT_PROFILE)
+            with mock.patch.object(hardware, "pi_model", return_value="Raspberry Pi Compute Module 3 Rev 1.0"):
+                self.assertEqual(st.change_settings(pick), {})
+
+
 class DriverTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -242,18 +277,41 @@ class DriverTest(unittest.TestCase):
                      "--sf-max 12", "--tx-min 433050000", "--lut -6:0:0,"):
             self.assertIn(part, args)
 
+    def _begin_as(self, profile, model):
+        self.radio = SX1302(dict(hardware.PROFILES[profile], helper=FAKE), gpio=self.gpio)
+        with mock.patch.object(hardware, "pi_model", return_value=model):
+            self.radio.begin(settings())
+        return open(self.args).read().split()
+
     def test_nebra_e106_pins_and_power_limit(self):
-        prof = dict(hardware.PROFILES["nebra_e106_433"], helper=FAKE)
-        self.radio = SX1302(prof, gpio=self.gpio)
-        self.radio.begin(settings())
+        args = self._begin_as("nebra_e106_433", "Raspberry Pi Compute Module 3 Plus Rev 1.0")
         self.assertEqual(self.gpio.writes, [(38, 0), (38, 1), (38, 0)])
-        args = open(self.args).read().split()
         self.assertEqual(args[args.index("--spi") + 1], "/dev/spidev1.2")
         rows = [r.split(":") for r in args[args.index("--lut") + 1].split(",")]
         self.assertEqual(max(int(r[2]) for r in rows), 9)            # nothing above what was tried
         for asked, sent in ((27, 14), (14, 14), (9, 6), (-20, -6)):
-            self.assertEqual(hardware.chip_power(asked, prof), sent, asked)
+            self.assertEqual(hardware.chip_power(asked, self.radio.p), sent, asked)
         self.assertEqual(self.radio.transmit(b"<\xff\x01hello", chip_dbm=14), 1.234)
+
+    def test_nebra_choice_touches_no_pin_on_another_pi(self):
+        """GPIO 38 is a WiFi line on ordinary Pis."""
+        for model in ("Raspberry Pi 3 Model B Rev 1.2", "Raspberry Pi 4 Model B Rev 1.4",
+                      "Raspberry Pi Compute Module 4 Rev 1.0", "Raspberry Pi 5 Model B Rev 1.0", ""):
+            for profile in ("nebra_e106_433", "nebra_outdoor1+rak2287_433"):
+                with self.assertRaises(RadioError) as cm:
+                    self._begin_as(profile, model)
+                self.assertIn("only for the Nebra miner", str(cm.exception), model)
+                self.assertEqual(self.gpio.writes, [], model)
+                self.assertFalse(os.path.exists(self.args), model)   # the radio program wasn't started
+
+    def test_other_hats_start_on_any_pi(self):
+        for profile, pin in (("rak2287_433", 17), ("rak_hat+e106_433", 17), ("seeed_wm1302+rak2287_433", 17),
+                             ("elecrow_lr1302+e106_433", 17), ("nebra_hat+e106_433", 22)):
+            self.gpio.writes.clear()
+            args = self._begin_as(profile, "Raspberry Pi 4 Model B Rev 1.4")
+            self.radio.close()
+            self.assertEqual(self.gpio.writes, [(pin, 0), (pin, 1), (pin, 0)], profile)
+            self.assertEqual(args[args.index("--spi") + 1], "/dev/spidev0.0", profile)
 
     def test_receives_every_sf(self):
         self.radio.begin(settings())

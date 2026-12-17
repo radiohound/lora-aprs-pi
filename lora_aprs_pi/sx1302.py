@@ -28,6 +28,7 @@ import subprocess
 import threading
 import time
 
+from . import hardware
 from .sx126x import Gpio, RadioError, airtime_s
 
 log = logging.getLogger("sx1302")
@@ -111,7 +112,7 @@ class SX1302:
     # ---- set-up ----
 
     def reset(self):
-        """Pulse the concentrator's reset line (RAK Pi HAT: GPIO 17, active high)."""
+        """Pulse the concentrator's reset line (active high; which GPIO depends on the HAT)."""
         if self.gpio is None:
             self.gpio = Gpio()
         g, rst, pwr = self.gpio, self.p.get("reset", -1), self.p.get("power_en", -1)
@@ -142,6 +143,9 @@ class SX1302:
         return args, center, chans, std
 
     def begin(self, settings):
+        wrong = hardware.wrong_pi(self.p)        # before any pin is touched
+        if wrong:
+            raise RadioError(wrong)
         exe = self.p.get("helper") or helper_path()
         if not exe:
             raise RadioError("the concentrator program isn't built: run  make -C concentrator  "

@@ -318,8 +318,15 @@ function setPath(obj, path, val) {
 async function loadSettings() {
   const data = await api("/api/settings");
   options = data.options;
-  const prof = $("#profiles");
-  prof.replaceChildren(...Object.entries(options.profiles).map(([k, p]) => { const o = el("option", "", p.label); o.value = k; return o; }));
+  const list = (id, entries) => $(id).replaceChildren(...entries.map(([k, label]) => { const o = el("option", "", label); o.value = k; return o; }));
+  const profiles = Object.entries(options.profiles);
+  list("#profiles", profiles.map(([k, p]) => [k, p.label]));       // what is saved; the lists below set it
+  const single = profiles.filter(([, p]) => !p.hat).map(([k, p]) => [k, p.label]);
+  list("#board", [...single.filter(([k]) => k !== "custom"),
+    ["concentrator", "Gateway concentrator (SX1302 module on a HAT) - hears SF5 to SF12 at once"],
+    ...single.filter(([k]) => k === "custom")]);
+  list("#hat", Object.entries(options.hats).map(([k, h]) => [k, h.label]));
+  list("#module", Object.entries(options.modules).map(([k, m]) => [k, m.label]));
   const sym = $("#symbols");
   sym.replaceChildren(...Object.entries(options.symbols).map(([k, label]) => { const o = el("option", "", `${label} (${k})`); o.value = k; return o; }));
   fillForm($("#settings-form"), data.settings);
@@ -339,7 +346,45 @@ async function loadSettings() {
   showSerialPorts(options.serial_ports || []);
   savedCallsign = data.settings.station.callsign;
   showPasscode(savedCallsign);
+  showBoard();
   boardChanged();
+}
+
+// The saved board is one name ("radio.profile"). The page shows it as a board, or for a concentrator
+// as "concentrator" plus its HAT and its module.
+function showBoard() {
+  const p = options.profiles[$("#profiles").value];
+  if (!p) return;
+  $("#board").value = p.hat ? "concentrator" : $("#profiles").value;
+  if (p.hat) { $("#hat").value = p.hat; $("#module").value = p.module; }
+  for (const o of $("#hat").options) {               // a HAT that can't be on this Pi can't be picked
+    o.disabled = !!options.hats[o.value].wrong_pi && o.value !== p.hat;
+  }
+}
+
+function boardPicked() {
+  if (!options) return;
+  clearError($("#profiles"));
+  if ($("#board").value === "concentrator") {
+    if (options.hats[$("#hat").value].wrong_pi) {
+      $("#hat").value = Object.keys(options.hats).find((k) => !options.hats[k].wrong_pi);
+    }
+    $("#profiles").value = Object.keys(options.profiles).find((k) => options.profiles[k].hat === $("#hat").value
+      && options.profiles[k].module === $("#module").value);
+  } else {
+    $("#profiles").value = $("#board").value;
+  }
+  boardChanged();
+}
+
+function showConcentrator(p) {
+  $("#concentrator").hidden = !p.hat;
+  if (!p.hat) return;
+  const note = options.modules[p.module].note;
+  $("#concentrator-hint").textContent = options.hats[p.hat].wrong_pi ? `${options.hats[p.hat].wrong_pi}.`
+    : [p.tried ? "This pairing has been tried and works."
+      : "This pairing has not been tried yet. The pins are from the maker's documents; please tell us whether it works.", note]
+      .filter(Boolean).join(" ");
 }
 
 // The serial devices found on this Pi, as buttons that fill in the GPS box.
@@ -534,6 +579,7 @@ function boardChanged() {
   if (!options) return;
   channelsChanged();
   const p = options.profiles[$("#profiles").value];
+  showConcentrator(p);
   for (const id of ["sf5", "sf6"]) {                 // only the concentrator board can use SF5 and SF6
     const o = $("#" + id);
     o.hidden = o.disabled = !p.channels;
@@ -554,7 +600,7 @@ function boardChanged() {
   $("#power-hint").textContent =
     `The chip will be set to ${chip} dBm, about ${chip + gain} dBm at the antenna. This board goes up to about ${maxChip + gain} dBm.`;
 }
-$("#profiles").addEventListener("change", boardChanged);
+for (const id of ["#board", "#hat", "#module"]) $(id).addEventListener("change", boardPicked);
 $("[name='radio.power_dbm']").addEventListener("input", boardChanged);
 $("#custom-pins").addEventListener("input", boardChanged);
 

@@ -320,8 +320,20 @@
       <fieldset>
         <legend>Radio</legend>
         <label>Board
-          <select name="radio.profile" id="profiles"></select>
+          <select id="board"></select>
+          <select name="radio.profile" id="profiles" hidden></select>
         </label>
+        <div id="concentrator" hidden>
+          <label>HAT (what the module plugs into)
+            <select id="hat"></select>
+          </label>
+          <label>Module (read the label on it)
+            <select id="module"></select>
+          </label>
+          <p class="hint" id="concentrator-hint"></p>
+          <p class="hint">Not supported: boards with the older SX1301 chip, such as the RAK2245, RAK831, iC880A and
+            Nebra's own 915 MHz module (GL5712).</p>
+        </div>
         <div id="custom-pins" class="grid" hidden>
           <p class="hint">BCM GPIO numbers; -1 if not connected.</p>
           <label>Chip select <input name="radio.custom.cs" type="number"></label>

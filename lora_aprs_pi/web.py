@@ -117,12 +117,17 @@ class Handler(BaseHTTPRequestHandler):
                     "profiles": {k: {"label": p["label"], "pa_gain_db": p["pa_gain_db"],
                                      "max_chip_dbm": p["max_chip_dbm"],
                                      "power_levels": hardware.power_levels(p),
+                                     "hat": p.get("hat"), "module": p.get("module"), "tried": p.get("tried", True),
                                      # a concentrator's extra channels: the reach below and above
                                      # the main frequency, in MHz, and how close two may be
                                      "channels": ({"reach": [round(v, 4) for v in sx1302.extra_range_mhz(0, p)],
                                                    "min_khz": sx1302.MIN_SPACING_HZ // 1000}
                                                   if hardware.is_concentrator(p) else None)}
                                  for k, p in hardware.PROFILES.items()},
+                    "hats": {k: {"label": h["label"], "wrong_pi": hardware.wrong_pi(h)}
+                             for k, h in hardware.CONCENTRATOR_HATS.items()},
+                    "modules": {k: {"label": m["label"], "note": m.get("note")}
+                                for k, m in hardware.CONCENTRATOR_MODULES.items()},
                     "symbols": config.SYMBOLS,
                     # shown in grey in an empty channel box
                     "default_channels": [r["mhz"] for r in config.DEFAULTS["radio"]["rx_channels"]],
