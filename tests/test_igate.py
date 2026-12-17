@@ -202,8 +202,8 @@ class TestStationGates(unittest.TestCase):
                 self.assertEqual(errs, {})
                 self.assertTrue(wait_for(lambda: st.status()["igate"].get("state") == "connected"))
 
-                lacf_frame, _ = frames.encode(b"N0TEST-7>APLRT1,WIDE1-1:!3704.20N/12133.80W>trail", "lacf")
-                st._received(lacf_frame, -100.0, 2.0)
+                frame = frames.encode(b"N0TEST-7>APLRT1,WIDE1-1:!3704.20N/12133.80W>trail")
+                st._received(frame, -100.0, 2.0)
                 st._received(b"<\xff\x01N0TEST-9>APLRT1,RFONLY:>keep me off the internet", -100.0, 2.0)
 
                 self.assertTrue(wait_for(lambda: srv.lines))

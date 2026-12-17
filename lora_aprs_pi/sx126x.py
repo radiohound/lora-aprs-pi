@@ -425,7 +425,7 @@ class SX126x:
 
     def transmit(self, payload, chip_dbm=None):
         """Send one packet, wait until it's out, then go back to receive. Returns seconds on air.
-        chip_dbm sets the power for this packet only (auto reduced power); default is the setting."""
+        chip_dbm sets the power for this packet only; default is the setting."""
         if not 0 < len(payload) <= 255:
             raise RadioError("packet must be 1 to 255 bytes")
         s = self.settings

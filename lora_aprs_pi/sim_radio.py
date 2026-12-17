@@ -1,13 +1,12 @@
 """A pretend radio for trying the station without a HAT (--simulate).
 
-It "hears" a few made-up stations now and then, in both formats, and keeps
+It "hears" a few made-up stations now and then, and keeps
 what the station transmits in `sent` so tests can check it.
 """
 
 import random
 import time
 
-from . import lacf
 from .sx126x import airtime_s
 
 PLAIN = b"<\xff\x01"
@@ -43,8 +42,6 @@ class SimRadio:
         self.next_rx = time.monotonic() + random.uniform(8, 20)
         text = random.choice(SAMPLE_PACKETS)
         frame = PLAIN + text
-        if lacf.available() and random.random() < 0.5:
-            frame = lacf.encode(text) or frame
         if random.random() < 0.05:
             return (None, -128.0, -14.5, 0)                # an occasional CRC error
         return (frame, round(random.uniform(-125, -80), 1), round(random.uniform(-12, 9), 2),

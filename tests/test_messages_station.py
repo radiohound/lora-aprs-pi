@@ -18,7 +18,7 @@ ME = "K6ATV-3"
 
 def rx_frame(src, to, text, number=None, path="WIDE1-1"):
     tnc2 = aprs.build(src, path, M.build_info(to, text, number))
-    return frames.encode(tnc2, "standard")[0]
+    return frames.encode(tnc2)
 
 
 class TestMessagesStation(unittest.TestCase):
@@ -200,7 +200,7 @@ class TestMessageOnTheSfHeard(unittest.TestCase):
             try:
                 heard = {"sf": 5, "bw_khz": 125, "cr": 5, "freq_mhz": 433.775}
                 pos = aprs.build(heard_from, "WIDE1-1", "!3700.15N/12134.95W[")
-                st._received(frames.encode(pos, "standard")[0], -50.0, 9.0, None, heard)
+                st._received(frames.encode(pos), -50.0, 9.0, None, heard)
                 before = len(getattr(st.radio, "sent_sf", []))
                 msg, err = st.messenger.send(to, "hello back")
                 self.assertIsNone(err)

@@ -124,7 +124,6 @@ is on the centre frequency; a wide signal close to an edge reaches past it.)
 The board has fixed power levels, from RAK's table: -6, -3, 0, 3, 6, 10, 11, 12,
 13, 14, 16, 20, 23, 25, 26 and 27 dBm. A setting in between is sent at the level
 below, and the page shows that level. A setting below -6 is sent at -6.
-Auto reduced power moves between these levels.
 
 **These figures are the table's, not measurements.** The software cannot measure
 output power. To check it, use a power meter with a suitable attenuator or load,

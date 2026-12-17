@@ -53,13 +53,9 @@ fi
 
 step "Copying the program to $DEST"
 mkdir -p "$DEST"
-rm -rf "$DEST/lora_aprs_pi"
-cp -r "$SRC/lora_aprs_pi" "$SRC/lacf" "$SRC/Makefile" "$SRC/README.md" "$SRC/LICENSE" "$DEST/"
+rm -rf "$DEST/lora_aprs_pi" "$DEST/lacf"     # lacf: left over from versions before 0.5.0
+cp -r "$SRC/lora_aprs_pi" "$SRC/Makefile" "$SRC/README.md" "$SRC/LICENSE" "$DEST/"
 find "$DEST" -name '__pycache__' -prune -exec rm -rf {} +
-
-step "Building the LACF codec"
-make -s -C "$DEST" clean all
-(cd "$DEST" && python3 -c "from lora_aprs_pi import lacf; assert lacf.available(), lacf.load_error()")
 
 # An installed concentrator program is rebuilt too, so an update never leaves the old one behind.
 if [ "${CONCENTRATOR:-0}" = 1 ] || [ -d "$DEST/concentrator" ]; then

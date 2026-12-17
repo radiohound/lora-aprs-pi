@@ -21,8 +21,7 @@ def _degmin(value, width, pos, neg):
 def position_info(lat, lon, symbol, comment="", altitude_ft=None, course=None, speed_kn=None):
     """Plain (uncompressed) position report, no timestamp, no messaging.
 
-    Uncompressed is used on purpose: LACF carries it in its lossless native
-    position block, and every LoRa APRS receiver can read it.
+    Uncompressed is used on purpose: every LoRa APRS receiver can read it.
     """
     ext = ""
     if course is not None and speed_kn is not None:      # CSE/SPD: course 001-360 (360 = north), knots

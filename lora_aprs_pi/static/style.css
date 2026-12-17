@@ -10,8 +10,7 @@
   --tx-soft: #F5E4C6;
   --fault: #B3362F;
   --fault-soft: #F3D7D4;
-  --lacf: #3E5C8A;
-  --lacf-soft: #DCE4F0;
+  --focus: #3E5C8A;
   --radius: 10px;
   --tabbar: 64px;
   color-scheme: light dark;
@@ -30,8 +29,7 @@
     --tx-soft: #3D2F18;
     --fault: #E26B62;
     --fault-soft: #3F2120;
-    --lacf: #8FAEDB;
-    --lacf-soft: #22304A;
+    --focus: #8FAEDB;
   }
 }
 
@@ -118,7 +116,7 @@ main { max-width: 680px; margin: 0 auto; padding: 0 16px 24px; }
 
 button { font: inherit; cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
-  outline: 3px solid var(--lacf); outline-offset: 2px;
+  outline: 3px solid var(--focus); outline-offset: 2px;
 }
 .primary {
   display: block; width: 100%; margin: 1rem 0 0;
@@ -185,7 +183,6 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
   font-size: 0.75rem; font-weight: 650; padding: 1px 7px; border-radius: 999px;
   background: var(--paper); color: var(--muted); border: 1px solid var(--line);
 }
-.tag.lacf { background: var(--lacf-soft); color: var(--lacf); border-color: transparent; }
 .tag.sent { background: var(--tx-soft); color: var(--tx); border-color: transparent; }
 .tag.gated { background: var(--listen-soft); color: var(--listen); border-color: transparent; }
 
@@ -305,7 +302,7 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
 .bub.in { align-self: flex-start; border-bottom-left-radius: 4px; }
 .bub.out { align-self: flex-end; background: var(--listen-soft); border-color: transparent; border-bottom-right-radius: 4px; }
 .bub.solo { max-width: 100%; cursor: default; display: block; }
-.bub.picked { outline: 2px solid var(--lacf); }
+.bub.picked { outline: 2px solid var(--focus); }
 .bub .body { flex: 1; min-width: 0; }
 .bub .meta { color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
 .bub .warn { color: var(--tx); font-size: 0.8125rem; margin-top: 4px; }

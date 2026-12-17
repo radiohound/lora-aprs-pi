@@ -14,8 +14,7 @@ The gating rules follow aprsc's IGATE-HINTS.md and the APRS-IS conventions:
     station jump backwards on the maps
 
 This station only gates RF -> APRS-IS, so uploads are tagged qAO
-(a receive-only iGate). LACF frames arrive here already decoded to text,
-so LACF stations reach APRS-IS like any other.
+(a receive-only iGate).
 """
 
 import collections

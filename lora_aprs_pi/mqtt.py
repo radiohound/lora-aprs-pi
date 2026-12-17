@@ -1,6 +1,6 @@
 """MQTT feed for the LoRa APRS collector map (https://tiles.aivu.com/lora).
 
-The station sends the same event lines as the LACF build of the ESP32 iGate
+The station sends the same event lines as the ESP32 iGate
 (protocol "lora-aprs-events", the fields of its events_format.cpp), so the
 collector and the map read both alike:
 
@@ -36,6 +36,7 @@ COLLECTOR_HOST = "mqtt.lora-aprs.org"
 STATUS_EVERY_S = 60
 CRC_EVENTS_PER_MIN = 30
 KEEPALIVE_S = 60
+# the names the collector expects in every status line; this station only counts "plain" and "unknown"
 CLASSES = ("plain", "ppm_full", "ppm_primed", "native", "unknown", "hybrid")
 CONNACK_ERRORS = {1: "the server does not speak MQTT 3.1.1", 2: "client id (callsign) refused",
                   3: "server unavailable", 4: "wrong user name or password", 5: "not allowed"}
@@ -44,17 +45,8 @@ CONNACK_ERRORS = {1: "the server does not speak MQTT 3.1.1", 2: "client id (call
 # ---- the event lines ----
 
 def classify(raw):
-    """The frame class from the first bytes on the air, like the iGate's EventsFormat::classify."""
-    if raw and len(raw) >= 3 and raw[0] == 0x3C and raw[1] == 0xFF:
-        if raw[2] == 0x01:
-            return "plain"
-        if raw[2] == 0x81:
-            return "ppm_full"
-        if raw[2] == 0xC1:
-            return "ppm_primed"
-        if raw[2] == 0x02:
-            return "hybrid" if len(raw) >= 4 and (raw[3] & 3) >= 2 else "native"
-    return "unknown"
+    """The frame class from the first bytes on the air."""
+    return "plain" if raw and raw[:3] == b"<\xff\x01" else "unknown"
 
 
 def private_path(tnc2):

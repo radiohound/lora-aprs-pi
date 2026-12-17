@@ -27,8 +27,6 @@
       <div><dt>Noise floor</dt><dd id="s-noise">–</dd></div>
       <div><dt>Board</dt><dd id="s-board">–</dd></div>
       <div><dt>Power</dt><dd id="s-power">–</dd></div>
-      <div id="s-autopower-row" hidden><dt>Beacon power</dt><dd id="s-autopower">–</dd></div>
-      <div><dt>Experimental LACF</dt><dd id="s-lacf">–</dd></div>
       <div><dt>GPS</dt><dd id="s-gps">–</dd></div>
       <div><dt>APRS-IS</dt><dd id="s-igate">–</dd></div>
       <div><dt>MQTT</dt><dd id="s-mqtt">–</dd></div>
@@ -214,21 +212,14 @@
           <span class="hint block">A short line about the station, shown as its status on aprs.fi and other maps.
             It goes out after start-up and then every few hours, separately from the beacons. Say what the station
             is and does; up to 62 characters, without | or ~. For example:
-            <i>Hill digi + iGate, 433.775 SF12, Experimental LACF</i></span>
-          <input name="beacon.status_text" maxlength="62" placeholder="Hill digi + iGate, 433.775 SF12, Experimental LACF">
+            <i>Hill digi + iGate, 433.775 SF12</i></span>
+          <input name="beacon.status_text" maxlength="62" placeholder="Hill digi + iGate, 433.775 SF12">
         </label>
         <label>Send the status every (hours)
           <input name="beacon.status_every_h" type="number" inputmode="numeric" min="1" max="24">
         </label>
         <label>Path
           <input name="beacon.path" autocapitalize="characters" spellcheck="false" placeholder="WIDE1-1">
-        </label>
-        <label>Format
-          <select name="beacon.format">
-            <option value="standard">Standard (every LoRa APRS station can hear it)</option>
-            <option value="lacf">Experimental LACF (smaller; only Experimental LACF stations can hear it)</option>
-            <option value="alternate">Alternate standard and Experimental LACF</option>
-          </select>
         </label>
         <label class="check"><input type="checkbox" name="beacon.smart_beaconing" id="sb-on"> Smart Beaconing for moving trackers</label>
         <p class="hint">Beacons often while moving fast, rarely when stopped, and sends an extra one on turns so the track
@@ -247,10 +238,6 @@
             speeds the gap shrinks as you go faster, so beacons come about every same distance. A turn sends one when the
             heading changes by more than the turn angle plus the slope divided by the speed (at 30 mph: 25 + 255/30 = 33°).</p>
         </div>
-        <label class="check"><input type="checkbox" name="beacon.auto_reduce_power"> Auto reduced power</label>
-        <p class="hint">Lowers the beacon power, never above the power set under Radio, while a digipeater
-          reports hearing you with plenty to spare. Goes back up when the margin gets thin or no report comes back.
-          Needs Experimental LACF beacons (or alternate) and an Experimental LACF digipeater, since only Experimental LACF repeats carry the report.</p>
       </fieldset>
 
       <fieldset>
@@ -262,7 +249,7 @@
             <option value="wide">Wide area: repeat WIDE1-1 and WIDE2-N</option>
           </select>
         </label>
-        <p class="hint">Packets addressed to this station's callsign are repeated too. Experimental LACF packets are repeated as Experimental LACF, with this station's signal report added.</p>
+        <p class="hint">Packets addressed to this station's callsign are repeated too.</p>
       </fieldset>
 
       <fieldset>
@@ -369,7 +356,6 @@
           <input name="radio.power_dbm" type="number" inputmode="numeric">
         </label>
         <p class="hint" id="power-hint"></p>
-        <p class="note" id="power-now" hidden></p>
       </fieldset>
 
       <fieldset>
