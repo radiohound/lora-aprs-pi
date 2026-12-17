@@ -73,11 +73,38 @@ when you have several Pis.
 2. If not, wait two minutes after power-up, then join the WiFi network
    **LoRa-APRS-Pi** (password `loraaprs`). The setup page should pop up; if it
    doesn't, open `http://192.168.4.1`.
-3. On **Settings**: enter your callsign, choose your board, set your position,
-   and save.
+3. On **Settings**: enter your callsign, choose your
+   [board and module](#choosing-your-board-and-module), set your position, and save.
 4. On **WiFi**: pick your home network to put the Pi on it, and change the
    hotspot password.
 5. Set a **settings password** if others share your network.
+
+### Choosing your board and module
+
+On **Settings**, under **Radio**, pick the **board** first: the HAT on your Pi.
+
+<img src="docs/images/setup-boards.png" alt="The open Board list: MeshAdv-Pi HAT and Other board under One spreading factor at a time; RAK, Seeed, Elecrow and Nebra Pi HATs and the Nebra Outdoor Gen 1 miner under Gateway HATs" width="420">
+
+Then pick the **module**: the radio on the HAT. Read the model number on its label. The list
+shows only the modules for the board you picked. The first picture is a MeshAdv-Pi HAT, the
+second a gateway HAT.
+
+<img src="docs/images/setup-modules-meshadv.png" alt="The open Module list for a MeshAdv-Pi HAT: E22-400M33S / E22-900M33S and E22-400M30S / E22-900M30S" width="380"> <img src="docs/images/setup-modules-gateway.png" alt="The open Module list for a RAK Pi HAT: RAK2287 and E106-433G27P2" width="380">
+
+| Board | Modules |
+|---|---|
+| MeshAdv-Pi HAT | E22-400M33S / E22-900M33S, or E22-400M30S / E22-900M30S |
+| RAK, Seeed, Elecrow or Nebra Pi HAT | RAK2287 (433 MHz, SPI) or E106-433G27P2 |
+| Nebra Outdoor Gen 1 miner | RAK2287 (433 MHz, SPI) or E106-433G27P2 |
+| Other board | None: you enter the pins of your SX1262 or SX1268 board |
+
+- **Choose the right E22.** The 33 dBm (M33S) module can be overdriven if the page is set to the
+  30 dBm (M30S) one. If you can't read the label, leave it on M33S.
+- **Gateway HATs need one more install step:** run `sudo CONCENTRATOR=1 ./install.sh`. See
+  [RAK2287 concentrator](#rak2287-concentrator-sf5-to-sf12-at-once).
+- **The Nebra miner is grayed out on ordinary Pis.** It works only on the miner's own Compute Module 3.
+- The page says when a board and module haven't been tried together yet. If yours is one of those,
+  please report whether it worked.
 
 ## The page
 
