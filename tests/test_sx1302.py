@@ -219,12 +219,29 @@ class HatAndModuleTest(unittest.TestCase):
     def test_every_pairing_exists_once(self):
         pairs = [(p["hat"], p["module"]) for p in hardware.PROFILES.values() if p.get("hat")]
         want = [(h, m) for h in hardware.CONCENTRATOR_HATS for m in hardware.CONCENTRATOR_MODULES]
+        want += [("meshadv", "e22_m33s"), ("meshadv", "e22_m30s")]
         self.assertEqual(sorted(pairs), sorted(want))
-        self.assertEqual(len([p for p in hardware.PROFILES.values() if p.get("hat") and p["tried"]]), 2)
+        self.assertEqual(len([p for p in hardware.PROFILES.values() if p.get("tried")]), 2)
+
+    def test_board_and_module_names_are_not_mixed(self):
+        modules = {**hardware.LORA_MODULES, **hardware.CONCENTRATOR_MODULES}
+        for hat in {**hardware.LORA_HATS, **hardware.CONCENTRATOR_HATS}.values():
+            for word in ("E22", "E106", "RAK2287", "RAK5146", "WM1302", "LR1302", "dBm", "MHz"):
+                self.assertNotIn(word, hat["label"])
+        for mod in modules.values():
+            for word in ("HAT", "board", "dBm", "MeshAdv", "Nebra"):
+                self.assertNotIn(word, mod["label"])
+
+    def test_meshadv_modules_keep_their_power_limits(self):
+        m33, m30 = hardware.PROFILES["meshadv_m33s"], hardware.PROFILES["meshadv_m30s"]
+        self.assertEqual((m33["pa_gain_db"], m33["max_chip_dbm"]), (25, 8))
+        self.assertEqual((m30["pa_gain_db"], m30["max_chip_dbm"]), (8, 22))
+        first = next(k for k, p in hardware.PROFILES.items() if p.get("hat") == "meshadv")
+        self.assertEqual(first, "meshadv_m33s")      # what a newly picked MeshAdv starts with
 
     def test_hat_gives_the_pins_and_module_the_power(self):
         for p in hardware.PROFILES.values():
-            if p.get("hat"):
+            if hardware.is_concentrator(p):
                 hat, mod = hardware.CONCENTRATOR_HATS[p["hat"]], hardware.CONCENTRATOR_MODULES[p["module"]]
                 self.assertEqual((p["reset"], p["power_en"]), (hat["reset"], -1))
                 self.assertEqual((p["tx_lut"], p["max_chip_dbm"]), (mod["tx_lut"], mod["max_chip_dbm"]))

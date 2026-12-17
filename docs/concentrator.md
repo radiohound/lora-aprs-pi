@@ -93,18 +93,18 @@ Nothing else may use the concentrator: stop any LoRaWAN packet forwarder
 The module plugs into a HAT. The HAT decides which pins are used, the module the
 frequency and power, so the setup page asks for each.
 
-| HAT | SPI | Reset | Tried |
-|---|---|---|---|
-| RAK Pi HAT (RAK2287 / RAK5146 type) | 0.0 | GPIO 17 | yes, with a RAK2287 |
-| Seeed WM1302 Pi HAT | 0.0 | GPIO 17 | not yet |
-| Elecrow LR1302 LoRaWAN HAT | 0.0 | GPIO 17 | not yet |
-| Nebra Pi HAT (Helium Hotspot HAT) | 0.0 | GPIO 22 | not yet |
-| Nebra Outdoor Gen 1 miner | 1.2 | GPIO 38 | yes, with an E106 |
+| Board on the setup page | Sold as | SPI | Reset | Tried |
+|---|---|---|---|---|
+| RAK Pi HAT | RAK2287 / RAK5146 Pi HAT | 0.0 | GPIO 17 | yes, with a RAK2287 |
+| Seeed Pi HAT | WM1302 Pi HAT | 0.0 | GPIO 17 | not yet |
+| Elecrow Pi HAT | LR1302 LoRaWAN HAT | 0.0 | GPIO 17 | not yet |
+| Nebra Pi HAT | Helium Hotspot HAT | 0.0 | GPIO 22 | not yet |
+| Nebra Outdoor Gen 1 miner | the same | 1.2 | GPIO 38 | yes, with an E106 |
 
 The pins of the HATs not tried yet come from the makers' documents or code. **If you use
 one, please report whether it worked.**
 
-Modules: **RAK2287, 433 MHz** and **Ebyte E106-433G27P2**, both SPI. The modules Seeed and
+Modules: **RAK2287** (the 433 MHz, SPI version) and **E106-433G27P2** (made by Ebyte). The modules Seeed and
 Elecrow sell with their HATs are for 868 or 915 MHz and are not supported.
 
 - **Pick the HAT you really have.** The reset pin of one HAT can be wired to something else
