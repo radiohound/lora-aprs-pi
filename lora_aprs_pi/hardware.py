@@ -5,10 +5,12 @@ external amplifier after the SX126x chip, so the chip itself must be set
 lower than that. Each profile gives the amplifier gain and the most the
 chip may be driven, and `chip_power()` works out the chip setting.
 
-The RAK2287 is a different kind of board: an SX1302 LoRaWAN concentrator that
-hears SF5 to SF12 at once. It is driven by concentrator/lora_conc (see
-sx1302.py), and its power comes from RAK's TX gain table, given here as
-(dBm at the connector, PA on, SX1250 power index) rows.
+SX1302 LoRaWAN concentrators, which hear SF5 to SF12 at once, are a different
+kind of board, driven by concentrator/lora_conc (see sx1302.py). They are plug-in
+modules on a HAT: the HAT decides the pins (CONCENTRATOR_HATS), the module the
+frequency and power (CONCENTRATOR_MODULES), and PROFILES gets every pairing.
+A module's power comes from its TX gain table, (dBm at the connector, PA on,
+SX1250 power index) rows.
 
 The 33 dBm modules (E22-400M33S, E22-900M33S) have about 25 dB of gain and
 must not have the chip driven above about 8 to 9 dBm. The 30 dBm modules
@@ -16,43 +18,111 @@ must not have the chip driven above about 8 to 9 dBm. The 30 dBm modules
 22 dBm. The gains are approximate: measure your own output if it matters.
 """
 
+# Labels: a board's names only the board and a module's only the radio module, even where the maker
+# sells a HAT under its module's name. "about" is the small print: what it is sold as, band, power.
+
+_MESHADV = {"spi_bus": 0, "spi_dev": 0, "spi_hz": 2_000_000,
+            "cs": 21, "reset": 18, "irq": 16, "busy": 20, "tx_en": 13, "rx_en": 12, "tcxo_volts": 1.8}
+LORA_HATS = {"meshadv": {"label": "MeshAdv-Pi HAT"}}
+LORA_MODULES = {
+    "e22_m33s": {"label": "E22-400M33S / E22-900M33S", "about": "33 dBm (2 W) modules.",
+                 "pa_gain_db": 25, "max_chip_dbm": 8},
+    "e22_m30s": {"label": "E22-400M30S / E22-900M30S", "about": "30 dBm (1 W) modules.",
+                 "pa_gain_db": 8, "max_chip_dbm": 22},
+}
+
 PROFILES = {
-    "meshadv_m33s": {
-        "label": "MeshAdv-Pi HAT, E22 33 dBm module (E22-400M33S / 900M33S)",
-        "spi_bus": 0, "spi_dev": 0, "spi_hz": 2_000_000,
-        "cs": 21, "reset": 18, "irq": 16, "busy": 20, "tx_en": 13, "rx_en": 12,
-        "tcxo_volts": 1.8,
-        "pa_gain_db": 25, "max_chip_dbm": 8,
-    },
-    "meshadv_m30s": {
-        "label": "MeshAdv-Pi HAT, E22 30 dBm module (E22-400M30S / 900M30S)",
-        "spi_bus": 0, "spi_dev": 0, "spi_hz": 2_000_000,
-        "cs": 21, "reset": 18, "irq": 16, "busy": 20, "tx_en": 13, "rx_en": 12,
-        "tcxo_volts": 1.8,
-        "pa_gain_db": 8, "max_chip_dbm": 22,
-    },
-    "rak2287_433": {
-        "label": "RAK2287 SX1302 concentrator, 433 MHz (RAK Pi HAT) - hears SF5 to SF12 at once",
-        "driver": "sx1302",
-        "spi_bus": 0, "spi_dev": 0,
-        "reset": 17, "power_en": -1,
-        "radio": "sx1250", "single_input": True, "rssi_offset": -207.0,
-        "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
-        # RAK's EU433 table (rak_common_for_gateway, rak2287 global_conf.eu_433.json)
-        "tx_lut": [(-6, 0, 0), (-3, 0, 1), (0, 0, 2), (3, 1, 3), (6, 1, 4), (10, 1, 5), (11, 1, 6),
-                   (12, 1, 7), (13, 1, 8), (14, 1, 9), (16, 1, 10), (20, 1, 11), (23, 1, 12),
-                   (25, 1, 13), (26, 1, 14), (27, 1, 15)],
-        "pa_gain_db": 0, "max_chip_dbm": 27,
-    },
+    # the 33 dBm module is first, so it is what a newly picked MeshAdv starts with: the safe one
+    f"meshadv_{_m[4:]}": {**_MESHADV, **_mod, "hat": "meshadv", "module": _m,
+                          "label": f"MeshAdv-Pi HAT, {_mod['label']}"}
+    for _m, _mod in LORA_MODULES.items()
+}
+PROFILES.update({
     "custom": {
-        "label": "Other SX1262 / SX1268 board (enter the pins)",
+        "label": "Other board (enter the pins)",
+        "about": "For a board with an SX1262 or SX1268 chip.",
         "spi_bus": 0, "spi_dev": 0, "spi_hz": 2_000_000,
         "cs": 8, "reset": 25, "irq": 24, "busy": 23, "tx_en": -1, "rx_en": -1,
         "tcxo_volts": 1.8,
         # Starts low on purpose: an unknown module may have a big amplifier after the chip.
         "pa_gain_db": 0, "max_chip_dbm": 8,
     },
+})
+
+# Only HATs whose pins are in the maker's own documents or code. Don't add one from a copied
+# script: Semtech's defaults (reset 23, "power enable" 18) are wrong for most HATs, and on the
+# Seeed and Elecrow HATs GPIO 18 is an output of another chip. power_en stays -1 unless that HAT
+# is known to have such a pin.
+CONCENTRATOR_HATS = {
+    "rak_hat": {
+        "label": "RAK Pi HAT",
+        "about": "Sold as the RAK2287 / RAK5146 Pi HAT. Not the older RAK2245 or RAK2247 Pi HAT.",
+        "spi_bus": 0, "spi_dev": 0, "reset": 17, "power_en": -1,
+    },
+    "seeed_wm1302": {
+        "label": "Seeed Pi HAT",
+        "about": "Sold as the WM1302 Pi HAT.",
+        "spi_bus": 0, "spi_dev": 0, "reset": 17, "power_en": -1,
+    },
+    "elecrow_lr1302": {
+        "label": "Elecrow Pi HAT",
+        "about": "Sold as the LR1302 LoRaWAN HAT.",
+        "spi_bus": 0, "spi_dev": 0, "reset": 17, "power_en": -1,
+    },
+    "nebra_hat": {
+        "label": "Nebra Pi HAT",
+        "about": "Also called the Helium Hotspot HAT.",
+        "spi_bus": 0, "spi_dev": 0, "reset": 22, "power_en": -1,
+    },
+    "nebra_outdoor1": {
+        # needs dtoverlay=spi1-3cs; spidev1.2 and GPIO 38 are from Nebra's hm-pyhelper
+        "label": "Nebra Outdoor Gen 1 miner",
+        "about": "The one with a Compute Module 3.",
+        "spi_bus": 1, "spi_dev": 2, "reset": 38, "power_en": -1,
+        # GPIO 38 belongs to the WiFi chip on ordinary Pis: never touch it there
+        "only_model": "Compute Module 3",
+        "wrong_model": "This choice is only for the Nebra miner with its Compute Module 3. "
+                       "On other Pis its reset pin belongs to the WiFi. Choose your HAT instead",
+    },
 }
+
+# RAK's EU433 table (rak_common_for_gateway, rak2287 global_conf.eu_433.json), the same numbers as
+# Semtech's table for its 490 MHz reference board (sx1302_hal global_conf.json.sx1250.CN490)
+_LUT_433 = [(-6, 0, 0), (-3, 0, 1), (0, 0, 2), (3, 1, 3), (6, 1, 4), (10, 1, 5), (11, 1, 6),
+            (12, 1, 7), (13, 1, 8), (14, 1, 9), (16, 1, 10), (20, 1, 11), (23, 1, 12),
+            (25, 1, 13), (26, 1, 14), (27, 1, 15)]
+
+CONCENTRATOR_MODULES = {
+    "rak2287_433": {
+        "label": "RAK2287",
+        "about": "The 433 MHz (EU433), SPI version.",
+        "radio": "sx1250", "single_input": True, "rssi_offset": -207.0,
+        "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
+        "tx_lut": _LUT_433,
+        "pa_gain_db": 0, "max_chip_dbm": 27,
+    },
+    "e106_433": {
+        "label": "E106-433G27P2",
+        "about": "Made by Ebyte, 433 MHz. Limited to the 14 dBm setting until its real power is known.",
+        "radio": "sx1250", "single_input": True,
+        "rssi_offset": -207.0,                       # RAK's value: not calibrated for the E106
+        "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
+        # Only up to power index 9, the highest tried on the air: Ebyte has not confirmed the table,
+        # so the dBm are labels. Measure it, or get Ebyte's table, before adding the rows above this.
+        "tx_lut": _LUT_433[:10],
+        "pa_gain_db": 0, "max_chip_dbm": 14,
+    },
+}
+
+# Pairings tried on real hardware. They keep the names they had before the HAT and the module
+# were chosen separately, so saved settings still work.
+_TRIED = {("rak_hat", "rak2287_433"): "rak2287_433", ("nebra_outdoor1", "e106_433"): "nebra_e106_433"}
+
+for _h, _hat in CONCENTRATOR_HATS.items():
+    for _m, _mod in CONCENTRATOR_MODULES.items():
+        PROFILES[_TRIED.get((_h, _m), f"{_h}+{_m}")] = {
+            **_hat, **_mod, "driver": "sx1302", "hat": _h, "module": _m, "tried": (_h, _m) in _TRIED,
+            "label": f"{_hat['label']}, {_mod['label']}"}
 
 DEFAULT_PROFILE = "meshadv_m33s"   # the safe choice: a 30 dBm module on it just runs low
 PIN_KEYS = ("cs", "reset", "irq", "busy", "tx_en", "rx_en")
@@ -62,6 +132,22 @@ CHIP_MIN_DBM = -9
 
 def is_concentrator(prof):
     return prof.get("driver") == "sx1302"
+
+
+def pi_model():
+    """This computer's model, such as "Raspberry Pi 4 Model B Rev 1.4"; "" when it can't be read."""
+    try:
+        with open("/proc/device-tree/model", "rb") as f:
+            return f.read().decode("ascii", "replace").strip("\0 \n")
+    except OSError:
+        return ""
+
+
+def wrong_pi(prof):
+    """Why this board must not be used on this computer, or None. A board that needs a certain Pi
+    is refused when the model can't be read: its pins may belong to something else."""
+    need = prof.get("only_model")
+    return prof["wrong_model"] if need and need not in pi_model() else None
 
 
 def resolve(radio_cfg):

@@ -76,7 +76,7 @@ if [ "${CONCENTRATOR:-0}" = 1 ] || [ -d "$DEST/concentrator" ]; then
     echo "concentrator, remove it first:  sudo rm -rf $DEST/concentrator"
     exit 1
   fi
-  echo "Choose the RAK2287 board on the setup page, and set the GPS to /dev/serial0."
+  echo "On the setup page choose your HAT as the board, then your module. A RAK2287's GPS is /dev/serial0."
 fi
 
 step "Settings folder"

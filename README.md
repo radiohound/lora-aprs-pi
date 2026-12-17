@@ -305,10 +305,10 @@ amplifier's gain, and never drives the chip above what the module can take:
 
 | Board | Amplifier | Chip limit | About at the antenna |
 |---|---|---|---|
-| MeshAdv-Pi, E22 33 dBm (E22-400M33S / 900M33S) | ~25 dB | 8 dBm | up to 33 dBm (2 W) |
-| MeshAdv-Pi, E22 30 dBm (E22-400M30S / 900M30S) | ~8 dB | 22 dBm | up to 30 dBm (1 W) |
+| MeshAdv-Pi HAT, E22-400M33S / E22-900M33S | ~25 dB | 8 dBm | up to 33 dBm (2 W) |
+| MeshAdv-Pi HAT, E22-400M30S / E22-900M30S | ~8 dB | 22 dBm | up to 30 dBm (1 W) |
 
-The default board is the 33 dBm one, because it is the safe guess: a 30 dBm
+The default is the 33 dBm module, because it is the safe guess: a 30 dBm
 module set up as a 33 dBm one just runs at low power. The gains are
 approximate; measure your output if it matters.
 
@@ -340,6 +340,10 @@ sudo reboot
 **[The concentrator page](docs/concentrator.md)** covers setup, power levels,
 what has been tested, extra receive frequencies, troubleshooting and ideas for
 later.
+
+The setup page also lists a few other SX1302 HATs, the Ebyte E106-433G27P2 module, and
+the Nebra Outdoor Gen 1 miner: see
+[HATs and modules](docs/concentrator.md#hats-and-modules).
 
 ## Reaching it from elsewhere
 

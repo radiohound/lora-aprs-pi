@@ -662,6 +662,10 @@ class Station:
         with self.lock:
             old = self.cfg
             new, errs = config.update(old, changes)
+            if new["radio"]["profile"] != old["radio"]["profile"] and not self.simulate:
+                wrong = hardware.wrong_pi(hardware.PROFILES.get(new["radio"]["profile"], {}))
+                if wrong:
+                    errs["radio.profile"] = wrong
             if errs:
                 return errs
             config.save(self.cfg_path, new)

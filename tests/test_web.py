@@ -64,6 +64,12 @@ class TestWeb(unittest.TestCase):
         rak = data["options"]["profiles"]["rak2287_433"]["channels"]
         self.assertEqual(rak, {"reach": [-0.5375, 0.9375], "min_khz": 125})
         self.assertIsNone(data["options"]["profiles"]["meshadv_m33s"]["channels"])
+        opts = data["options"]
+        for p in opts["profiles"].values():                  # what the page's HAT and module lists need
+            if p["hat"]:
+                self.assertIn(p["hat"], opts["hats"])
+                self.assertIn(p["module"], opts["modules"])
+        self.assertIsNone(opts["hats"]["rak_hat"]["wrong_pi"])
         self.assertEqual(data["settings"]["wifi"]["hotspot_password"], "")
 
     def test_auto_passcode_only_for_saved_callsign(self):

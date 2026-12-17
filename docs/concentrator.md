@@ -13,6 +13,8 @@ from what is [only in the code](#in-the-code-not-tried-on-hardware) and what is
 - [Parts](#parts)
 - [Install](#install)
 - [Set up](#set-up)
+- [HATs and modules](#hats-and-modules)
+- [Ebyte E106 in a Nebra Outdoor Gen 1 miner](#ebyte-e106-in-a-nebra-outdoor-gen-1-miner)
 - [How it behaves](#how-it-behaves)
 - [Tested on hardware](#tested-on-hardware)
 - [Extra channels](#extra-channels)
@@ -72,9 +74,10 @@ again:
 
 On the setup page:
 
-1. **Board:** choose **RAK2287 SX1302 concentrator, 433 MHz**. The default is a
-   different board, and until this is changed the page reports that the radio
-   did not answer over SPI.
+1. **Board:** choose your HAT, then the **module** on it (for this page's
+   parts, the RAK Pi HAT and the RAK2287). The default
+   is a different board, and until this is changed the page reports that the radio
+   did not answer over SPI. See [HATs and modules](#hats-and-modules).
 2. **Callsign:** your own.
 3. **GPS device:** `/dev/serial0`, at 9600 baud.
 4. For a first test, leave the beacon and digipeater off, so you can check
@@ -84,6 +87,61 @@ On the setup page:
 
 Nothing else may use the concentrator: stop any LoRaWAN packet forwarder
 (`lora_pkt_fwd`, ChirpStack's concentratord) first.
+
+## HATs and modules
+
+The module plugs into a HAT. The HAT decides which pins are used, the module the
+frequency and power, so the setup page asks for each.
+
+| Board on the setup page | Sold as | SPI | Reset | Tried |
+|---|---|---|---|---|
+| RAK Pi HAT | RAK2287 / RAK5146 Pi HAT | 0.0 | GPIO 17 | yes, with a RAK2287 |
+| Seeed Pi HAT | WM1302 Pi HAT | 0.0 | GPIO 17 | not yet |
+| Elecrow Pi HAT | LR1302 LoRaWAN HAT | 0.0 | GPIO 17 | not yet |
+| Nebra Pi HAT | Helium Hotspot HAT | 0.0 | GPIO 22 | not yet |
+| Nebra Outdoor Gen 1 miner | the same | 1.2 | GPIO 38 | yes, with an E106 |
+
+The pins of the HATs not tried yet come from the makers' documents or code. **If you use
+one, please report whether it worked.**
+
+Modules: **RAK2287** (the 433 MHz, SPI version) and **E106-433G27P2** (made by Ebyte). The modules Seeed and
+Elecrow sell with their HATs are for 868 or 915 MHz and are not supported.
+
+- **Pick the HAT you really have.** The reset pin of one HAT can be wired to something else
+  on another. The software only ever drives the reset pin of the HAT you chose.
+- **No "power enable" pin is used.** Many scripts switch on GPIO 18 for that, but on the
+  Seeed and Elecrow HATs it is an output of another chip.
+- **The Nebra miner choice works only on a Compute Module 3.** On ordinary Pis GPIO 38
+  belongs to the WiFi, so the software refuses before touching it.
+- **Not supported:** boards with the older SX1301 chip (RAK2245, RAK2247, RAK831, RAK833,
+  iC880A, and the Nebra's own 915 MHz module, the GL5712), and USB modules.
+- **Waveshare and Dragino PG1302 HATs** are left out because their pins are not confirmed.
+
+## Ebyte E106 in a Nebra Outdoor Gen 1 miner
+
+A Nebra Outdoor Gen 1 miner has a Compute Module 3 and a mini PCIe slot wired for an
+SX1302 module. An Ebyte E106-433G27P2 works there. Put it in the **LoRa concentrator
+slot**, not the one next to the SIM holder, which has USB only.
+
+The slot is on a different SPI port from the RAK HAT. Turn that on once, then reboot:
+
+    echo 'dtoverlay=spi1-3cs' | sudo tee -a /boot/firmware/config.txt
+    sudo reboot
+
+Install with `CONCENTRATOR=1` as above. On the setup page choose the **Nebra Outdoor
+Gen 1 miner** as the board and the **E106** as the module. The module is on `/dev/spidev1.2`, with its reset on GPIO 38.
+
+- **Power figures are labels, not measurements.** Ebyte's manual gives no table of power
+  settings. RAK's is used, which has the same numbers as Semtech's for its 490 MHz reference
+  board, and only up to its 14 dBm row, the highest that was tried. The manual's own figures
+  are for 470 to 510 MHz, so the table may well fit, but measure the power, or get Ebyte's
+  confirmation, before raising the limit.
+- **Signal strengths are approximate:** they use RAK's correction.
+- **Tried in December 2026**, on one Nebra at 433.775 MHz: receiving SF12 (the weakest
+  packet at an SNR of -9.25 dB) and SF5, beacons, messages in both directions, and the
+  station starting by itself after a reboot.
+- **Not tried yet:** the digipeater on this board, SF6 to SF11, extra channels, the Nebra's
+  GPS, measured output power, long runs.
 
 ## How it behaves
 
