@@ -31,8 +31,6 @@ DEFAULTS = {
         "status_text": "",            # a status message (">text"), empty = none
         "status_every_h": 6,          # sent after start-up, then this many hours apart
         "path": "WIDE1-1",
-        "format": "standard",         # standard | lacf | alternate
-        "auto_reduce_power": False,   # lower beacon power while a digipeater reports a strong signal
         "smart_beaconing": False,     # for a moving tracker: rate from GPS speed, extra beacon on turns
         "sb_slow_min": 30,            # stopped or slow: one beacon this many minutes apart
         "sb_fast_s": 60,              # at the high speed or faster: this many seconds apart
@@ -103,7 +101,7 @@ PATH_RE = re.compile(r"^$|^[A-Z0-9]{1,6}(-[0-9]{1,2})?(,[A-Z0-9]{1,6}(-[0-9]{1,2
 
 
 def _wide_ok(path):
-    """WIDEn-N must have 1 <= N <= n <= 7 (the APRS rule spec 11 enforces)."""
+    """WIDEn-N must have 1 <= N <= n <= 7 (the APRS rule)."""
     for hop in filter(None, path.split(",")):
         m = re.match(r"^WIDE(\d)-(\d+)$", hop)
         if m and not 1 <= int(m.group(2)) <= int(m.group(1)) <= 7:
@@ -272,7 +270,6 @@ def check(cfg):
     bc["path"] = str(bc["path"]).strip().upper().replace(" ", "")
     if not PATH_RE.match(bc["path"]) or not _wide_ok(bc["path"]):
         errs["beacon.path"] = "Like WIDE1-1 or WIDE1-1,WIDE2-1, or empty"
-    bc["auto_reduce_power"] = bool(bc["auto_reduce_power"])
     bc["smart_beaconing"] = bool(bc["smart_beaconing"])
     for key, lo, hi, msg in (("sb_slow_min", 1, 120, "Minutes, 1 to 120"), ("sb_fast_s", 10, 600, "Seconds, 10 to 600"),
                              ("sb_low_mph", 1, 30, "mph, 1 to 30"), ("sb_high_mph", 5, 200, "mph, 5 to 200"),
@@ -288,8 +285,6 @@ def check(cfg):
         errs["beacon.sb_high_mph"] = "Higher than the low speed"
     if bc["smart_beaconing"] and not bc["use_gps"]:
         errs["beacon.smart_beaconing"] = "Needs the GPS position (tick Use the GPS position)"
-    if bc["format"] not in ("standard", "lacf", "alternate"):
-        errs["beacon.format"] = "Choose a format"
     if len(str(bc["symbol"])) != 2:
         errs["beacon.symbol"] = "Two characters: table and symbol"
     bc["comment"] = str(bc["comment"])[:80]

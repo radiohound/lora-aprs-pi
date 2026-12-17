@@ -6,76 +6,25 @@ import tempfile
 import time
 import unittest
 
-from lora_aprs_pi import aprs, config, frames, gps, lacf
+from lora_aprs_pi import aprs, config, frames, gps
 from lora_aprs_pi.station import Station
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-
-
-def vectors(name):
-    with open(os.path.join(HERE, "vectors", name)) as f:
-        for line in f:
-            if line.strip() and not line.startswith("#"):
-                yield line.split()
-
-
-class TestLacfVectors(unittest.TestCase):
-    """The vendored codec must give exactly the spec 11 test vectors."""
-
-    def test_codec_built(self):
-        self.assertTrue(lacf.available(), lacf.load_error())
-
-    def test_encode_and_decode_all_vectors(self):
-        n = 0
-        for frame_hex, pkt_hex in vectors("vectors_hb_v1.txt"):
-            pkt = bytes.fromhex(pkt_hex)
-            if frame_hex == "-":
-                self.assertIsNone(lacf.encode(pkt))
-                continue
-            frame = bytes.fromhex(frame_hex)
-            self.assertEqual(lacf.encode(pkt), frame)
-            self.assertEqual(lacf.decode(frame)[0], pkt)
-            n += 1
-        self.assertGreater(n, 500)
-
-    def test_bad_frames_are_dropped(self):
-        for row in vectors("vectors_hb_reject_v1.txt"):
-            with self.assertRaises(lacf.LacfError):
-                lacf.decode(bytes.fromhex(row[0]))
-
-    def test_relay_vectors(self):
-        for received, relayed, _ in vectors("vectors_hb_relay_v1.txt"):
-            self.assertEqual(lacf.relay(bytes.fromhex(received), b"N0RLY-1", bytes([50, 20, 45, 10])),
-                             bytes.fromhex(relayed))
-
 
 class TestFrames(unittest.TestCase):
     PKT = b"N0CALL-7>APLPIK,WIDE1-1:!3704.20N/12133.80W>trail test"
 
-    def test_standard_round_trip(self):
-        frame, used = frames.encode(self.PKT, "standard")
-        self.assertEqual((frame[:3], used), (b"<\xff\x01", "standard"))
+    def test_round_trip(self):
+        frame = frames.encode(self.PKT)
+        self.assertEqual(frame[:3], b"<\xff\x01")
         self.assertEqual(frames.decode(frame)["text"], self.PKT)
 
-    def test_lacf_round_trip_and_smaller(self):
-        frame, used = frames.encode(self.PKT, "lacf")
-        self.assertEqual((frame[:3], used), (b"<\xff\x02", "lacf"))
-        self.assertLess(len(frame), len(self.PKT) + 3)
-        got = frames.decode(frame)
-        self.assertEqual((got["format"], got["text"]), ("lacf", self.PKT))
-
-    def test_broken_wide_path_not_sent(self):
+    def test_too_long_not_sent(self):
         with self.assertRaises(ValueError):
-            frames.encode(b"N0CALL>APLPIK,WIDE2-3:>status", "lacf")
+            frames.encode(self.PKT + b"x" * 250)
 
     def test_unknown_frame_never_shown_as_text(self):
-        got = frames.decode(b"<\xff\x81abcdef")
-        self.assertEqual((got["format"], got["text"]), ("unknown", None))
-
-    def test_damaged_lacf_dropped(self):
-        frame, _ = frames.encode(self.PKT, "lacf")
-        bad = frame[:-3] + bytes([frame[-3] ^ 0x10]) + frame[-2:]
-        self.assertIsNone(frames.decode(bad)["text"])
+        for kind in (b"\x02", b"\x03", b"\x81"):
+            got = frames.decode(b"<\xff" + kind + b"N0CALL>APRS:>text")
+            self.assertEqual((got["format"], got["text"]), ("unknown", None))
 
 
 class TestAprs(unittest.TestCase):
@@ -294,9 +243,9 @@ class TestStation(unittest.TestCase):
         self.assertIn("callsign", self.st.beacon_note)
         self.assertEqual(self.st.radio.sent, [])
 
-    def test_settings_saved_and_lacf_beacon_sent(self):
+    def test_settings_saved_and_beacon_sent(self):
         errs = self.st.change_settings({"station": {"callsign": "N0TST-3"},
-                                        "beacon": {"latitude": 37.07, "longitude": -121.56, "format": "lacf"}})
+                                        "beacon": {"latitude": 37.07, "longitude": -121.56}})
         self.assertEqual(errs, {})
         with open(self.path) as f:
             self.assertEqual(json.load(f)["station"]["callsign"], "N0TST-3")
@@ -305,9 +254,22 @@ class TestStation(unittest.TestCase):
         self.assertTrue(self.wait_for(lambda: self.st.radio and self.st.radio.sent))
         frame = self.st.radio.sent[0]
         got = frames.decode(frame)
-        self.assertEqual(got["format"], "lacf")
+        self.assertEqual(got["format"], "standard")
         self.assertTrue(got["text"].startswith(b"N0TST-3>APLPIK,WIDE1-1:!3704.20N/12133.60W"))
         self.assertEqual(self.st.heard_since(0)[0]["dir"], "tx")
+
+    def test_settings_from_an_older_version_still_load(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "config.json")
+            with open(path, "w") as f:
+                json.dump({"station": {"callsign": "N0TST-3"},
+                           "beacon": {"enabled": True, "latitude": 37.07, "longitude": -121.56,
+                                      "format": "old", "auto_reduce_power": True, "interval_min": 20}}, f)
+            cfg = config.load(path)
+            self.assertEqual((cfg["station"]["callsign"], cfg["beacon"]["interval_min"]), ("N0TST-3", 20))
+            self.assertNotIn("format", cfg["beacon"])
+            self.assertNotIn("auto_reduce_power", cfg["beacon"])
+            self.assertEqual(config.check(cfg), {})
 
     def test_bad_settings_rejected_and_not_saved(self):
         errs = self.st.change_settings({"radio": {"freq_mhz": "abc"}})
@@ -322,12 +284,12 @@ class TestStation(unittest.TestCase):
         self.assertEqual(self.st.password(), "")
 
     def test_received_packets_listed(self):
-        frame, _ = frames.encode(b"N0TEST-7>APLRT1,WIDE1-1:!3704.20N/12133.80W>trail", "lacf")
+        frame = frames.encode(b"N0TEST-7>APLRT1,WIDE1-1:!3704.20N/12133.80W>trail")
         self.st._received(frame, -101.0, -3.25)
         self.st._received(None, -125.0, -15.0)
         rx = [e for e in self.st.heard_since(0) if e["dir"] == "rx"]
         self.assertEqual(rx[1]["source"], "N0TEST-7")
-        self.assertEqual(rx[1]["format"], "lacf")
+        self.assertEqual(rx[1]["format"], "standard")
         self.assertIn("CRC", rx[0]["error"])
 
 

@@ -2,26 +2,19 @@
 
 A LoRa APRS station for a Raspberry Pi with a LoRa HAT, set up from your phone.
 
-- Receives standard LoRa APRS packets and the newer, smaller
-  [Experimental LACF](https://github.com/radiohound/lora-aprs-ideas) frames
-  (LACF for short below; the format is still a draft and may change), and lists
-  everything it hears with signal strength, distance and bearing.
-- Sends a position beacon in standard format, LACF, or alternating between the two.
-- Works as an iGate: passes what it hears to APRS-IS, LACF packets included, so
-  LACF stations show up on aprs.fi like any other.
+- Receives LoRa APRS packets and lists everything it hears with signal strength,
+  distance and bearing.
+- Sends a position beacon.
+- Works as an iGate: passes what it hears to APRS-IS, so the stations show up on aprs.fi.
 - Can share what it hears with the [LoRa APRS map](https://tiles.aivu.com/lora) over MQTT
   (filled in, off until you tick it).
 - Works as a digipeater: fill-in (WIDE1-1) or wide area (WIDE1-1 and WIDE2-N).
-  LACF packets are repeated as LACF with this station's signal report added.
-- Shows when a digipeater repeats your beacon and, for LACF, how well it heard you.
-- Auto reduced power: lowers the beacon power while a digipeater reports a strong
-  signal, and raises it again when the margin gets thin.
+- Shows when a digipeater repeats your beacon.
 - Everything is set from a web page that works on a phone, with no internet needed.
 - If the Pi can't join WiFi, it starts its own hotspot. Join it from your phone
   and the setup page opens by itself.
 
-This version is a beacon station, receiver, receive-only iGate and digipeater,
-with auto reduced power.
+This version is a beacon station, receiver, receive-only iGate and digipeater.
 Gating messages from APRS-IS back to RF is planned next.
 
 ## What you need
@@ -63,7 +56,7 @@ sudo ./install.sh
 ```
 
 The installer adds the few packages it needs (all from Raspberry Pi OS, no pip),
-turns on SPI, builds the LACF codec, and starts the station as a service. If it
+turns on SPI, and starts the station as a service. If it
 says SPI was just turned on, reboot once.
 
 To update later: `git pull` then `sudo ./install.sh` again. Your settings are
@@ -90,10 +83,10 @@ when you have several Pis.
 
 | Tab | What it shows |
 |---|---|
-| Status | Whether the radio is listening; the noise floor; radio settings; the power in use (including auto reduced power); APRS-IS login; MQTT; digipeater mode; the GPS, step by step (connected, receiving, position); packet counts, including damaged ones; and the next beacon and status message. **Send beacon now** sends one straight away, and the station's position to APRS-IS. |
-| Heard | Every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show the format (Standard or Experimental LACF), **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions, with their power), and **Your beacon, via …** (your beacon repeated by a digipeater, with its report when there is one). A packet that wasn't gated or repeated says why. |
+| Status | Whether the radio is listening; the noise floor; radio settings; the power in use; APRS-IS login; MQTT; digipeater mode; the GPS, step by step (connected, receiving, position); packet counts, including damaged ones; and the next beacon and status message. **Send beacon now** sends one straight away, and the station's position to APRS-IS. |
+| Heard | Every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
 | Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on the tab counts what you haven't read. |
-| Settings | Callsign, beacon (with a picture of the chosen symbol, the comment and status message, and auto reduced power), digipeater, iGate, MQTT, radio, GPS (the serial devices found on the Pi are offered as buttons) and the settings password. Changes apply as soon as you save. |
+| Settings | Callsign, beacon (with a picture of the chosen symbol, the comment and status message), digipeater, iGate, MQTT, radio, GPS (the serial devices found on the Pi are offered as buttons) and the settings password. Changes apply as soon as you save. |
 | WiFi | Join a network, or change and switch to the hotspot. |
 
 The bar under your callsign is the station's lamp: green while listening, amber
@@ -110,7 +103,7 @@ opened), receiving (good NMEA sentences arriving, or "garbled: check the baud ra
 and position (no fix yet with the satellites in view, a rough 2D fix, or a good fix with
 the satellites used and HDOP).
 
-<img src="phone.png" alt="The station's Status page on a phone, showing auto reduced power at work" width="300">
+<img src="phone.png" alt="The station's Status page on a phone" width="300">
 
 ## Messages
 
@@ -142,28 +135,16 @@ Everything on the air is plain readable text: nothing here is encrypted or hidde
 can send messages from this station: set a settings password if others can reach the page. Not built yet (ideas):
 reply-ack when sending, compact quotes, meeting-spot objects, sending bulletins, radiograms, "deliver on hearing".
 
-## Beacon formats
-
-- **Standard**: `3C FF 01` + text. Every LoRa APRS station can hear it.
-- **Experimental LACF**: `3C FF 02` + the compact frame, typically about 40% fewer bytes,
-  so less time on air. Only stations that understand LACF can hear it.
-- **Alternate**: one of each in turn, so everyone hears you and LACF stations
-  get the shorter frame.
-
-Beacons use the plain (uncompressed) position format, which LACF carries in its
-lossless position block.
-
 ## Comment and status message
 
 - **Send the comment with every … beacons** (Settings → Beacon): 1 puts the comment in
   every beacon. 5 or 10 sends it only on every 5th or 10th, so most beacons are just the
   position: less air time at SF12, and the maps keep showing the last comment.
 - **Status message**: an optional short line about the station (up to 62 characters,
-  no `|` or `~`), for example `Hill digi + iGate, 433.775 SF12, Experimental LACF`. It is
+  no `|` or `~`), for example `Hill digi + iGate, 433.775 SF12`. It is
   sent as an APRS status packet (`>text`) about 15 seconds after the first beacon, then
   every few hours (6 by default), over the air and, with the iGate on, straight to APRS-IS.
-  aprs.fi shows it as the station's status. It goes out in Experimental LACF only when the
-  beacon format is LACF; otherwise standard.
+  aprs.fi shows it as the station's status.
 
 ## Smart Beaconing (moving trackers)
 
@@ -205,7 +186,6 @@ Gating to APRS-IS is for licensed amateurs.
   CR or LF, never decoded and re-encoded, so other iGates' copies match ours.
 - **Nothing is held back:** a packet heard while APRS-IS is down is not sent
   later; a late copy would make a moving station jump backwards on the maps.
-- **LACF:** LACF frames are decoded back to ordinary APRS text before upload.
 - **Uploads are tagged `qAO`** (a receive-only iGate), since this version doesn't
   send APRS-IS traffic back over the radio.
 - **Its own position** also goes to APRS-IS directly at the beacon interval
@@ -216,9 +196,8 @@ Gating to APRS-IS is for licensed amateurs.
 
 Settings → **MQTT** sends what this station hears to the
 [tiles.aivu.com/lora](https://tiles.aivu.com/lora) map, and lets the developers see how
-the network is doing and where problems are: which frame formats arrive, signal strength
-and quality (RSSI, SNR, frequency offset), the noise floor, damaged frames, and whether
-Experimental LACF frames decode. Every station that reports makes the picture of real
+the network is doing and where problems are: signal strength
+and quality (RSSI, SNR, frequency offset), the noise floor and damaged frames. Every station that reports makes the picture of real
 conditions better.
 
 The details are already filled in (server `mqtt.lora-aprs.org`, port `1884`, user `igate`,
@@ -228,7 +207,7 @@ and an internet connection, so it stays quiet while the Pi is on its own hotspot
 - **What it sends**, under `lora-aprs/<your callsign>/`: each packet heard (the same content
   that is on the air and on APRS-IS) with its signal figures; the size and type of each
   frame sent; and a status line each minute (uptime, noise floor, counts). These are the
-  same messages the LACF build of the ESP32 iGate sends, so the map treats both alike.
+  same messages the ESP32 iGate sends, so the map treats both alike.
 - **What it never sends**: your settings, passwords or WiFi details; packets with RFONLY or
   NOGATE anywhere in the path; and the bytes of damaged frames.
 - **Please note**: the connection is not encrypted, and the login is shared and public.
@@ -245,7 +224,7 @@ Choose under Settings → Digipeater:
 | Fill-in | `WIDE1-1`, and packets addressed to this station's callsign |
 | Wide area | also `WIDE2-1` and `WIDE2-2` |
 
-- The first hop not yet used decides, the same rule spec 11 uses for LACF:
+- The first hop not yet used decides:
   `WIDE1-1` and `WIDE2-1` become `MYCALL*`, `WIDE2-2` becomes `MYCALL*,WIDE2-1`.
 - Never repeated: our own packets, a packet already repeated in the last 30
   seconds, one this station has already repeated (seen in its path), and any
@@ -254,48 +233,12 @@ Choose under Settings → Digipeater:
   RF", not "don't repeat".
 - A repeat waits a random 0.5 to 2 seconds, so digipeaters that heard the same
   packet don't all transmit at once.
-- **LACF packets** are repeated as LACF by copying their content and adding this
-  station's RXT tuple: signal strength, SNR, frequency offset and time to hop.
-  Standard packets are repeated as standard text.
 
 ## Hearing your beacon repeated
 
 When a digipeater repeats this station's beacon and the station hears the
-repeat, the Heard tab marks it **Your beacon, via** the digipeater. If the
-repeat is LACF, it also shows the digipeater's report of how well it heard
-you (RSSI and SNR), next to how well you heard its repeat.
-
-## Auto reduced power
-
-Settings → Beacon → **Auto reduced power** lowers the beacon's power while a
-digipeater reports hearing you with plenty to spare, saving battery and
-channel. It works from the digipeater's LACF report, so it needs LACF (or
-alternate) beacons, a path such as `WIDE1-1`, and a digipeater in range that adds
-a signal report (RXT) when it repeats. Another LoRa APRS Pi does; so do the LACF
-builds of the iGate and tracker firmware. Dire Wolf's LACF build repeats LACF
-but doesn't add a report yet.
-
-- The margin is the reported SNR above what SF12 (or the set SF) needs, or for
-  strong signals the RSSI above the receiver's sensitivity.
-- 13 dB or more to spare: the next beacon goes 2 dB lower. 10 to 13 dB: unchanged.
-  Under 10 dB: back up by the shortfall plus 2 dB.
-- No report for two LACF beacons in a row: straight back to full power.
-- Never above the **Maximum power at the antenna** set under Radio, never below
-  10 dBm at the antenna. Digipeated packets always go out at the maximum.
-- The change is worked out as soon as a report arrives and applies to the next
-  beacon. The level is kept across restarts (for up to 6 hours, unless you change
-  the maximum).
-
-Where to see it working:
-- **Heard:** the "Your beacon, via …" entry shows the report, then
-  "Auto reduced power: next beacon about N dBm (this one went out at M dBm)".
-- **Status → Power:** "Beacons now about N dBm (auto reduced)" with the reason,
-  for example "K6ATV-4 heard the last beacon with 79 dB to spare".
-- **Settings → Radio:** a note under the Maximum power box gives the power in use.
-- **Heard → Sent** entries show the power each beacon went out at.
-
-To try it, send beacons at least 30 seconds apart: digipeaters skip an identical
-packet heard again within 30 seconds, so a quicker second beacon gets no report.
+repeat, the Heard tab marks it **Your beacon, via** the digipeater, with how
+well you heard the repeat.
 
 ## Transmit power
 
@@ -382,10 +325,9 @@ passwords).
 
 ## Trying it without a Pi
 
-On any computer with Python 3 and a C compiler:
+On any computer with Python 3 and make:
 
 ```bash
-make            # builds the LACF codec
 make test       # runs all the tests
 make run        # a pretend radio at http://localhost:8080
 ```
@@ -399,8 +341,7 @@ make run        # a pretend radio at http://localhost:8080
 | `concentrator/` | `lora_conc` (C, on Semtech's sx1302_hal), its Makefile and the RAK2287 HAL patch |
 | `docs/concentrator.md` | The RAK2287 concentrator: setup, limits, test results and ideas |
 | `lora_aprs_pi/hardware.py` | Board pin profiles and the power limits |
-| `lora_aprs_pi/frames.py` | Standard and LACF frames |
-| `lora_aprs_pi/lacf.py` | Python wrapper for the LACF C codec |
+| `lora_aprs_pi/frames.py` | LoRa APRS frames |
 | `lora_aprs_pi/aprs.py` | Building beacons, reading received packets |
 | `lora_aprs_pi/messages.py` | APRS messages: conversations, acks, retries, group text, bulletins, delete and undo |
 | `lora_aprs_pi/emoticons.py` | ASCII emoticons the page draws as icons |
@@ -408,16 +349,13 @@ make run        # a pretend radio at http://localhost:8080
 | `lora_aprs_pi/igate.py` | APRS-IS connection, passcode, gating rules |
 | `lora_aprs_pi/static/symbols/` | The APRS symbol pictures shown in Settings: the [aprs.fi set by OH7LZB](https://github.com/hessu/aprs-symbols), under its own terms (see the README there) |
 | `lora_aprs_pi/mqtt.py` | The map feed: event lines and a small MQTT client |
-| `lora_aprs_pi/digi.py` | Digipeater path rules and RXT signal reports |
+| `lora_aprs_pi/digi.py` | Digipeater path rules |
 | `lora_aprs_pi/smartbeacon.py` | Smart Beaconing: beacon rate from speed, extra beacons on turns |
-| `lora_aprs_pi/power.py` | Auto reduced power |
 | `lora_aprs_pi/sim_radio.py` | The pretend radio used by `make run` and the tests |
 | `lora_aprs_pi/web.py`, `static/` | The web page and its API |
 | `lora_aprs_pi/wifi.py` | WiFi and the hotspot, through NetworkManager |
 | `lora_aprs_pi/gps.py` | Optional NMEA GPS on a serial port |
-| `lacf/` | The LACF reference codec, copied from lora-aprs-ideas |
 | `/etc/lora-aprs-pi/config.json` | Your settings, on the Pi |
-| `/etc/lora-aprs-pi/power-state.json` | The auto reduced power level, kept across restarts |
 | `/etc/lora-aprs-pi/messages.json` | Your messages, groups and quick replies |
 
 Logs: `journalctl -u lora-aprs-pi -f`
@@ -440,11 +378,6 @@ Logs: `journalctl -u lora-aprs-pi -f`
 - **Your digipeating doesn't show on aprs.fi**: same reason. When an iGate hears the
   original directly, the repeated copy arrives later and is dropped as a
   duplicate. Check a nearby station's own log for `MYCALL*` in the path instead.
-- **"Your beacon, via …" shows no "heard you at" line**: that digipeater repeated
-  your beacon without a signal report (a standard repeat, or a digipeater that
-  doesn't add RXT), so auto reduced power can't use it.
-- **Beacon power stays at the maximum**: no report has come back yet. See Auto
-  reduced power above for what it needs.
 - **Noise floor high**: first find whether it comes in through the antenna. With the
   beacon and digipeater off (never transmit without an antenna), unscrew the antenna: the
   reading then is the board's own floor (about −97 dBm on a MeshAdv E22). If it drops a
@@ -463,5 +396,4 @@ Logs: `journalctl -u lora-aprs-pi -f`
 
 ## Licence
 
-MIT. The LACF codec in `lacf/` is from
-[radiohound/lora-aprs-ideas](https://github.com/radiohound/lora-aprs-ideas), also MIT.
+MIT.

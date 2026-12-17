@@ -9,14 +9,14 @@ import random
 import threading
 import time
 
-from . import aprs, config, digi, frames, hardware, igate, lacf, messages, mqtt, power, smartbeacon
+from . import aprs, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon
 from .sx126x import airtime_s
 from .gps import Gps
 from .sx126x import RadioError
 
 log = logging.getLogger("station")
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 DIGI_DELAY_S = (0.5, 2.0)      # random wait before repeating, so digipeaters don't all key up at once
 FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15
@@ -57,8 +57,6 @@ class Station:
         self.digi_seen = igate.Dedupe()     # packets already repeated (or queued) in the last 30 s
         self.digi_jobs = []                  # repeats waiting for their moment
         state_dir = os.path.dirname(os.path.abspath(cfg_path))
-        self.auto_power = power.AutoPower(self.cfg["radio"]["power_dbm"],
-                                          os.path.join(state_dir, "power-state.json"))
         self.messenger = messages.Messenger(os.path.join(state_dir, "messages.json"), self._my_call, self._heard_info)
         self.is_position_due = time.time() + FIRST_BEACON_DELAY_S
         self.mqtt = None                     # MQTT connection to the collector, when ticked
@@ -260,8 +258,6 @@ class Station:
             got = frames.decode(raw)
             entry.update(format=got["format"], error=got["error"], bytes=len(raw),
                          text=got["text"].decode("utf-8", "replace") if got["text"] else None)
-            if got["lacf"]:
-                entry["lacf"] = got["lacf"]
             if got["text"]:
                 pkt = aprs.parse(got["text"])
                 if pkt:
@@ -270,7 +266,7 @@ class Station:
                     self._own_repeat(entry)
                     self.messenger.on_rx(pkt, rssi, snr)
                 self._gate(entry, got["text"])
-                self._maybe_repeat(entry, got["text"], raw, rssi, snr, freq_offset, heard)
+                self._maybe_repeat(entry, got["text"], heard)
         with self.lock:
             self.counts["rx_ok" if entry.get("text") else "rx_dropped"] += 1
             if raw is None:
@@ -284,8 +280,7 @@ class Station:
                  entry.get("text") or entry["error"], rssi, snr)
 
     def _own_repeat(self, entry):
-        """Our own packet coming back from a digipeater: note who repeated it and, for LACF,
-        how well that digipeater heard us (its RXT report)."""
+        """Our own packet coming back from a digipeater: note who repeated it."""
         call = self.cfg["station"]["callsign"]
         if entry.get("source", "").upper() != call:
             return
@@ -293,24 +288,11 @@ class Station:
         used = [h.rstrip("*") for h in hops if h.endswith("*")]
         entry["own_repeat"] = True
         entry["repeated_by"] = used[-1] if used else None
-        rxt = (entry.get("lacf") or {}).get("rxt") or []
-        if rxt:
-            first = min(rxt, key=lambda t: t["index"])        # the first relay heard us directly
-            if first["index"] < len(hops):
-                rssi, snr = digi.rxt_signal(first["bytes"])
-                digi_call = hops[first["index"]].rstrip("*")
-                entry["digi_report"] = {"digi": digi_call, "rssi": rssi, "snr": snr}
-                rd = self.cfg["radio"]
-                if self.cfg["beacon"]["auto_reduce_power"]:
-                    before = self.auto_power.base
-                    level = self.auto_power.report(entry.get("info"), digi_call, rssi, snr, rd["sf"], rd["bw_khz"])
-                    if level is not None:
-                        entry["power_next"] = {"from": before, "to": level}
 
     def _gate(self, entry, tnc2):
         """Pass a received packet to APRS-IS when the iGate is on, and note why if not.
 
-        tnc2 is the packet in bytes, exactly as received (or as the LACF codec rebuilt it);
+        tnc2 is the packet in bytes, exactly as received;
         entry["text"] is only the decoded copy for the screen. Every copy heard is gated,
         duplicates included: the APRS-IS servers dedupe, and use the copies."""
         conn = self.aprsis
@@ -332,11 +314,11 @@ class Station:
         with self.lock:
             self.counts["gated"] += 1
 
-    def _maybe_repeat(self, entry, tnc2, raw, rssi, snr, freq_offset, heard=None):
+    def _maybe_repeat(self, entry, tnc2, heard=None):
         """Queue a repeat when the digipeater serves this packet's path.
         On a multi-SF receiver the repeat goes out on the SF the packet was heard on."""
         mode = self.cfg["digi"]["mode"]
-        if mode == "off" or entry.get("format") not in ("standard", "lacf"):
+        if mode == "off" or entry.get("format") != "standard":
             return
         call = self.cfg["station"]["callsign"]
         if call == "N0CALL":
@@ -353,9 +335,8 @@ class Station:
             entry["not_repeated"] = "already repeated in the last 30 s"
             return
         self.digi_jobs.append({
-            "due": time.monotonic() + random.uniform(*DIGI_DELAY_S), "heard": time.monotonic(),
-            "format": entry["format"], "raw": raw, "tnc2": new_tnc2, "source": entry.get("source"),
-            "rssi": rssi, "snr": snr, "freq_offset": freq_offset,
+            "due": time.monotonic() + random.uniform(*DIGI_DELAY_S),
+            "tnc2": new_tnc2, "source": entry.get("source"),
             "sf": heard["sf"] if heard else None, "freq_mhz": freq, "channel": entry.get("channel")})
         entry["repeating"] = True
 
@@ -369,24 +350,15 @@ class Station:
             self._repeat(job)
 
     def _repeat(self, job):
-        """Send one repeat. The RXT tuple is filled in now, as spec 11 asks: its time to hop
-        runs from the end of reception to the end of this transmission."""
+        """Send one repeat."""
         with self.lock:
-            call = self.cfg["station"]["callsign"]
             rd = dict(self.cfg["radio"])
         if job.get("sf"):
             rd["sf"] = job["sf"]                     # repeat on the SF it was heard on
 
-        def tuple_for(length):
-            on_air = airtime_s(length, rd["sf"], rd["bw_khz"], rd["cr"], config.PREAMBLE)
-            tth_ms = (time.monotonic() - job["heard"] + on_air) * 1000
-            return digi.rxt_tuple(job["rssi"], job["snr"], job["freq_offset"], tth_ms, rd["sf"], rd["bw_khz"])
-
-        frame = digi.build_frame(job["raw"], job["format"], job["tnc2"], call, tuple_for(len(job["raw"]) + 13))
-        if frame and job["format"] == "lacf":
-            frame = digi.build_frame(job["raw"], "lacf", job["tnc2"], call, tuple_for(len(frame)))
-        if not frame:
-            log.info("not repeated (frame too long or not relayable): %s", job["tnc2"].decode("utf-8", "replace"))
+        frame = frames.PLAIN + job["tnc2"]
+        if len(frame) > 255:
+            log.info("not repeated (frame too long): %s", job["tnc2"].decode("utf-8", "replace"))
             return
         extra = {k: job[k] for k in ("sf", "freq_mhz") if job.get(k)}    # only when it differs from the settings
         on_air = self.radio.transmit(frame, **extra)
@@ -394,11 +366,11 @@ class Station:
             self._feed("tx", self.events.tx(frame, **extra))
         with self.lock:
             self.counts["repeated"] += 1
-        self._remember({"dir": "tx", "kind": "repeat", "format": job["format"], "bytes": len(frame),
+        self._remember({"dir": "tx", "kind": "repeat", "format": "standard", "bytes": len(frame),
                         "text": job["tnc2"].decode("utf-8", "replace"), "error": None, "source": job["source"],
                         "airtime_ms": round(on_air * 1000), "sf": rd["sf"],
                         **({"freq_mhz": job["freq_mhz"], "channel": job["channel"]} if job.get("freq_mhz") else {})})
-        log.info("REPEAT %s SF%d%s %d bytes: %s", job["format"], rd["sf"],
+        log.info("REPEAT SF%d%s %d bytes: %s", rd["sf"],
                  f" on {job['freq_mhz']:.4f} MHz (channel {job['channel']})" if job.get("freq_mhz") else "",
                  len(frame), job["tnc2"].decode("utf-8", "replace"))
 
@@ -494,9 +466,6 @@ class Station:
                 self.beacon_due = time.time() + 30   # try again soon
             return
 
-        fmt = bc["format"]
-        if fmt == "alternate":
-            fmt = "lacf" if self.beacon_number % 2 else "standard"
         self.beacon_number += 1
         # the comment rides on every Nth beacon only, so most beacons stay short
         with_comment = (self.beacon_number - 1) % max(1, bc["comment_every"]) == 0
@@ -506,40 +475,27 @@ class Station:
         tnc2 = aprs.build(call, bc["path"], aprs.position_info(pos[0], pos[1], bc["symbol"], comment, pos[2],
                                                                course if speed_kn is not None else None, speed_kn))
         try:
-            frame, used = frames.encode(tnc2, fmt)
+            frame = frames.encode(tnc2)
         except ValueError as exc:
             self.beacon_note = f"Beacon not sent: {exc}"
             return
-        info = tnc2.decode().partition(":")[2]
-        chip = None
-        level = None
-        if bc["auto_reduce_power"]:
-            prof, _ = config.radio_settings(cfg)
-            self.auto_power.set_max(cfg["radio"]["power_dbm"])
-            level = self.auto_power.next_level(hardware.antenna_power(hardware.CHIP_MIN_DBM, prof),
-                                               hardware.power_levels(prof))
-            chip = hardware.chip_power(level, prof)
-        on_air = self.radio.transmit(frame, chip)
+        on_air = self.radio.transmit(frame)
         if self.events:
             self._feed("tx", self.events.tx(frame))
-        if bc["auto_reduce_power"]:
-            self.auto_power.sent(info, used, bc["path"])
-        self.last_beacon = {"time": time.time(), "format": used, "bytes": len(frame),
-                            "airtime_ms": round(on_air * 1000), "text": tnc2.decode(),
-                            "power_dbm": level}
+        self.last_beacon = {"time": time.time(), "bytes": len(frame),
+                            "airtime_ms": round(on_air * 1000), "text": tnc2.decode()}
         self.beacon_note = None
         self.smart.sent(time.time(), course)
         with self.lock:
             self.counts["tx"] += 1
-        self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(),
+        self._remember({"dir": "tx", "format": "standard", "bytes": len(frame), "text": tnc2.decode(),
                         "error": None, "source": call, "airtime_ms": round(on_air * 1000),
-                        "type": "position", "lat": round(pos[0], 5), "lon": round(pos[1], 5),
-                        "power_dbm": level})
-        log.info("TX %s beacon, %d bytes, %d ms: %s", used, len(frame), on_air * 1000, tnc2.decode())
+                        "type": "position", "lat": round(pos[0], 5), "lon": round(pos[1], 5)})
+        log.info("TX beacon, %d bytes, %d ms: %s", len(frame), on_air * 1000, tnc2.decode())
 
     def _messages_tick(self):
-        """Send the next message or ack that is due (one per pass). Messages stay plain
-        standard-format text: nothing here is encoded in LACF or hidden in any way."""
+        """Send the next message or ack that is due (one per pass). Messages are
+        plain text: nothing here is hidden in any way."""
         m = self.messenger
         now = time.time()
         item = m.next_tx(now)
@@ -554,21 +510,21 @@ class Station:
             return
         tnc2 = aprs.build(call, cfg["beacon"]["path"], item["info"])
         try:
-            frame, used = frames.encode(tnc2, "standard")
+            frame = frames.encode(tnc2)
         except ValueError as exc:
             log.warning("message not sent: %s", exc)
             m.tx_failed(item, now, hold=300)
             return
         extra = self._radio_for(item["to"])           # acks, messages and retries alike
-        on_air = self.radio.transmit(frame, None, **extra)
+        on_air = self.radio.transmit(frame, **extra)
         if self.events:
             self._feed("tx", self.events.tx(frame, **extra))
         with self.lock:
             self.counts["tx"] += 1
-        self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(), "error": None, "source": call,
+        self._remember({"dir": "tx", "format": "standard", "bytes": len(frame), "text": tnc2.decode(), "error": None, "source": call,
                         "airtime_ms": round(on_air * 1000), "type": "message", "comment": item["info"][11:], "addressee": item["to"]})
         m.tx_done(item, time.time())
-        log.info("TX %s %s, %d bytes, %d ms: %s", item["kind"], used, len(frame), on_air * 1000, tnc2.decode())
+        log.info("TX %s, %d bytes, %d ms: %s", item["kind"], len(frame), on_air * 1000, tnc2.decode())
 
     def _radio_for(self, call):
         """On a multi-SF receiver we send to a station on the SF (and channel) it was last heard on, as a
@@ -612,17 +568,12 @@ class Station:
             return
         info = ">" + bc["status_text"]
         tnc2 = aprs.build(call, bc["path"], info)
-        fmt = "lacf" if bc["format"] == "lacf" else "standard"
         try:
-            frame, used = frames.encode(tnc2, fmt)
+            frame = frames.encode(tnc2)
         except ValueError as exc:
             log.warning("status not sent: %s", exc)
             return
-        chip = None
-        if bc["auto_reduce_power"]:                  # no louder than the beacons are now
-            prof, _ = config.radio_settings(cfg)
-            chip = hardware.chip_power(min(self.auto_power.level, cfg["radio"]["power_dbm"]), prof)
-        on_air = self.radio.transmit(frame, chip)
+        on_air = self.radio.transmit(frame)
         if self.events:
             self._feed("tx", self.events.tx(frame))
         if self.aprsis:
@@ -630,9 +581,9 @@ class Station:
         self.last_status = {"time": time.time(), "text": bc["status_text"]}
         with self.lock:
             self.counts["tx"] += 1
-        self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(),
+        self._remember({"dir": "tx", "format": "standard", "bytes": len(frame), "text": tnc2.decode(),
                         "error": None, "source": call, "airtime_ms": round(on_air * 1000), "type": "status"})
-        log.info("TX %s status, %d bytes: %s", used, len(frame), tnc2.decode())
+        log.info("TX status, %d bytes: %s", len(frame), tnc2.decode())
 
     # ---- settings ----
 
@@ -727,10 +678,6 @@ class Station:
         with self.lock:
             cfg = self.cfg
             prof, rs = config.radio_settings(cfg)
-            auto_level, auto_max = self.auto_power.level, cfg["radio"]["power_dbm"]
-            if hardware.power_levels(prof):         # show what the board really sends
-                auto_level, auto_max = (hardware.antenna_power(hardware.chip_power(x, prof), prof)
-                                        for x in (auto_level, auto_max))
             gps, reader = None, self.gps
             if reader:
                 gps = reader.fix()
@@ -749,18 +696,15 @@ class Station:
                     "max_antenna_dbm": hardware.antenna_power(prof["max_chip_dbm"], prof),
                     "noise": self._noise_summary(),
                 },
-                "lacf": {"available": lacf.available(), "error": lacf.load_error()},
                 "gps": gps,
                 "beacon": {
-                    "enabled": cfg["beacon"]["enabled"], "format": cfg["beacon"]["format"],
+                    "enabled": cfg["beacon"]["enabled"],
                     "next_in_s": self._next_beacon_in() if cfg["beacon"]["enabled"] else None,
                     "smart": self._smart_status(cfg["beacon"]),
                     "last": self.last_beacon, "note": self.beacon_note,
                     "status": {"text": cfg["beacon"]["status_text"], "last": self.last_status,
                                "next_in_s": max(0, round(self.aprs_status_due - time.time()))
                                if cfg["beacon"]["status_text"] and cfg["beacon"]["enabled"] else None},
-                    "auto_power": {"on": cfg["beacon"]["auto_reduce_power"], "level_dbm": auto_level,
-                                   "max_dbm": auto_max, "note": self.auto_power.note},
                 },
                 "counts": dict(self.counts),
                 "messages": msg_counts,

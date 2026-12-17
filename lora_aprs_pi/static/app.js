@@ -115,21 +115,7 @@ function renderStatus(s) {
     $("#s-noise").className = loud ? "bad" : "";
   }
   $("#s-board").textContent = r.board;
-  const apNow = s.beacon.auto_power;
-  if (apNow.on && apNow.level_dbm < apNow.max_dbm) {
-    $("#s-power").textContent =
-      `Beacons now about ${apNow.level_dbm} dBm at the antenna (auto reduced). Set maximum ${r.antenna_dbm} dBm, used for repeats.`;
-  } else {
-    $("#s-power").textContent = `About ${r.antenna_dbm} dBm at the antenna (chip set to ${r.chip_dbm} dBm)`;
-  }
-  // Next to the power box in Settings: the box is the maximum; say what beacons actually use.
-  const pn = $("#power-now");
-  pn.hidden = !apNow.on;
-  if (apNow.on) pn.textContent = apNow.level_dbm < apNow.max_dbm
-    ? `Auto reduced power is on: beacons are going out at about ${apNow.level_dbm} dBm right now. This box is the maximum.`
-    : `Auto reduced power is on: beacons are at the maximum right now. This box is the maximum.`;
-  $("#s-lacf").textContent = s.lacf.available ? "Ready: sends and receives Experimental LACF frames" : s.lacf.error;
-  $("#s-lacf").className = s.lacf.available ? "" : "bad";
+  $("#s-power").textContent = `About ${r.antenna_dbm} dBm at the antenna (chip set to ${r.chip_dbm} dBm)`;
 
   const g = s.gps;
   renderGps(g);
@@ -167,13 +153,7 @@ function renderStatus(s) {
       : n.mode === "client" ? `${n.ssid}, ${n.ip || "no address yet"}` : (n.note || "Not connected");
   }
 
-  const ap = s.beacon.auto_power;
-  $("#s-autopower-row").hidden = !ap.on;
-  if (ap.on) $("#s-autopower").textContent =
-    `Auto reduced: about ${ap.level_dbm} dBm at the antenna (set maximum ${ap.max_dbm} dBm). ${ap.note}.`;
-
   const b = s.beacon;
-  const fmt = { standard: "standard", lacf: "Experimental LACF", alternate: "alternating standard and Experimental LACF" }[b.format];
   const st = b.status || {};
   const sb = b.smart;
   const sbText = !sb ? "" : !sb.on ? ` Smart Beaconing is ticked but ${sb.note}.`
@@ -181,13 +161,13 @@ function renderStatus(s) {
     : ` Smart Beaconing: ${sb.speed_mph} mph` + (sb.course != null ? ` heading ${sb.course}°` : "")
       + `, one about every ${inMinutes(sb.every_s)}` + (sb.last_reason === "turn" ? ", the last one for a turn." : ".");
   $("#s-beacon").textContent = (b.enabled
-    ? `Next beacon in ${inMinutes(b.next_in_s)}, ${fmt} format.` : "Automatic beacons are off.")
+    ? `Next beacon in ${inMinutes(b.next_in_s)}.` : "Automatic beacons are off.")
     + sbText + (st.next_in_s != null ? ` Next status message in ${inMinutes(st.next_in_s)}.` : "");
   $("#s-beacon-note").hidden = !b.note;
   $("#s-beacon-note").textContent = b.note || "";
   $("#s-beacon-last").hidden = !b.last;
   if (b.last) $("#s-beacon-last").textContent =
-    `Last sent ${ago(b.last.time)}, ${b.last.format === "lacf" ? "Experimental LACF" : "standard"}, ${b.last.bytes} bytes\n${b.last.text}`;
+    `Last sent ${ago(b.last.time)}, ${b.last.bytes} bytes\n${b.last.text}`;
   $("#s-version").textContent = `LoRa APRS Pi ${s.version}, running ${inMinutes(s.uptime_s)}`;
 }
 
@@ -246,8 +226,6 @@ function heardItem(e) {
     l1.append(el("span", "tag gated", e.repeated_by ? `${mine}, via ${e.repeated_by}` : mine));
   }
   if (e.gated) l1.append(el("span", "tag gated", "Gated"));
-  if (e.format === "lacf") l1.append(el("span", "tag lacf", "Experimental LACF"));
-  else if (e.format === "standard") l1.append(el("span", "tag", "Standard"));
   l1.append(el("span", "when", ago(e.time)));
   li.append(l1);
 
@@ -259,7 +237,6 @@ function heardItem(e) {
   }
   if (e.dir === "tx" && e.channel) what.push(`SF${e.sf} on ${e.freq_mhz.toFixed(3)} MHz (channel ${e.channel})`);
   if (e.dir === "tx" && e.airtime_ms) what.push(`${e.airtime_ms} ms on air`);
-  if (e.dir === "tx" && e.power_dbm !== undefined && e.power_dbm !== null) what.push(`about ${e.power_dbm} dBm`);
   if (e.type && e.text) what.push(e.type);
   if (e.type === "message" && e.addressee) what.push(`to ${e.addressee}`);
   if (e.distance_km !== undefined) what.push(`${e.distance_km} km at ${e.bearing}°`);
@@ -272,15 +249,6 @@ function heardItem(e) {
   w.append(what.join(", "));
   li.append(w);
 
-  if (e.digi_report) li.append(el("div", "comment",
-    `${e.digi_report.digi} heard you at ${e.digi_report.rssi} dBm, SNR ${e.digi_report.snr.toFixed(1)} dB. ` +
-    `You heard its repeat at ${Math.round(e.rssi)} dBm, SNR ${e.snr.toFixed(1)} dB.`));
-  if (e.power_next) li.append(el("div", "comment good",
-    e.power_next.to < e.power_next.from
-      ? `Auto reduced power: next beacon about ${e.power_next.to} dBm (this one went out at ${e.power_next.from} dBm).`
-      : e.power_next.to > e.power_next.from
-        ? `Auto reduced power: next beacon back up to about ${e.power_next.to} dBm (this one went out at ${e.power_next.from} dBm).`
-        : `Auto reduced power: next beacon stays at about ${e.power_next.to} dBm.`));
   if (e.error) li.append(el("div", "comment bad", e.error));
   else if (e.comment) li.append(el("div", "comment", e.comment));
   if (e.text) {

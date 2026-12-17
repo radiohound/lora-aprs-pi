@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest import mock
 
-from lora_aprs_pi import config, hardware, power
+from lora_aprs_pi import config, hardware
 from lora_aprs_pi.sx126x import RadioError
 from lora_aprs_pi.sx1302 import SX1302, channel_plan
 
@@ -178,18 +178,6 @@ class PowerAndBandwidthTest(unittest.TestCase):
         self.assertIsNone(hardware.power_levels(prof))
         self.assertEqual(hardware.chip_power(27, prof), 19)
 
-    def _after_report(self, ap, margin):
-        ap.sent("info", "lacf", "WIDE1-1")
-        ap.report("info", "N0DIGI", -137 + margin, margin - 20, 12, 125)
-        return ap.next_level(-9, hardware.power_levels(self.prof))
-
-    def test_auto_power_moves_between_real_levels(self):
-        ap = power.AutoPower(22)                                     # set to 22: the board sends 20
-        self.assertEqual(ap.next_level(-9, hardware.power_levels(self.prof)), 20)
-        self.assertEqual(self._after_report(ap, 20), 16)             # 2 down: 18 isn't a level
-        self.assertEqual(self._after_report(ap, 9), 20)              # 3 up: 19 isn't, so 20 and not 16
-        self.assertEqual(self._after_report(ap, 2), 20)              # never above the setting
-
     def test_status_shows_the_level_sent(self):
         from lora_aprs_pi.station import Station
         with tempfile.TemporaryDirectory() as d:
@@ -197,7 +185,6 @@ class PowerAndBandwidthTest(unittest.TestCase):
             self.assertEqual(st.change_settings({"radio": {"profile": "rak2287_433", "power_dbm": 22}}), {})
             s = st.status()
             self.assertEqual(s["radio"]["antenna_dbm"], 20)
-            self.assertEqual((s["beacon"]["auto_power"]["level_dbm"], s["beacon"]["auto_power"]["max_dbm"]), (20, 20))
 
     def test_62_5_khz_refused_for_the_concentrator_only(self):
         for profile, refused in (("rak2287_433", True), ("meshadv_m33s", False)):

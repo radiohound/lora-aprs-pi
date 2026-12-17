@@ -1,15 +1,14 @@
-"""Digipeater: path rules, RXT scales, LACF relaying, and repeats from the station."""
+"""Digipeater: path rules, and repeats from the station."""
 
 import os
 import tempfile
 import time
 import unittest
 
-from lora_aprs_pi import digi, frames, lacf, station
+from lora_aprs_pi import digi, station
 from lora_aprs_pi.station import Station
 
 CALL = "N0TST-3"
-HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class TestPathRules(unittest.TestCase):
@@ -63,46 +62,6 @@ class TestPathRules(unittest.TestCase):
         self.assertEqual(new, f"N0TEST-7>APLRT1,{CALL}*:".encode() + info)
 
 
-class TestRxtScales(unittest.TestCase):
-    """The same numbers as the iGate's rxt_scale.h."""
-
-    def test_rssi_snr(self):
-        self.assertEqual(digi.rxt_rssi(-80), 50)
-        self.assertEqual(digi.rxt_rssi(-140), 0)
-        self.assertEqual(digi.rxt_rssi(-20), 89)
-        self.assertEqual(digi.rxt_snr(-14), 20)
-        self.assertEqual(digi.rxt_snr(30), 88)
-
-    def test_frequency_offset(self):
-        self.assertEqual(digi.rxt_freq_offset(0), 45)
-        self.assertEqual(digi.rxt_freq_offset(-2500), 0)
-        self.assertEqual(digi.rxt_freq_offset(5000), 89)
-        self.assertEqual(digi.rxt_freq_offset(625), 68)     # sqrt(0.25) * 45 + 45 = 67.5, rounds to 68
-
-    def test_time_to_hop(self):
-        unit = 4096 / 125 * 10                               # SF12/125: 327.68 ms
-        self.assertEqual(digi.rxt_time_to_hop(0, 12, 125), 0)
-        self.assertEqual(digi.rxt_time_to_hop(unit, 12, 125), 9)   # log(2)/log(1.08) = 9.0
-
-
-class TestLacfRelay(unittest.TestCase):
-    def test_matches_spec_relay_vectors(self):
-        n = 0
-        with open(os.path.join(HERE, "vectors", "vectors_hb_relay_v1.txt")) as f:
-            for line in f:
-                if not line.strip() or line.startswith("#"):
-                    continue
-                received, relayed, relayed_pkt = line.split()
-                got = digi.build_frame(bytes.fromhex(received), "lacf",
-                                       bytes.fromhex(relayed_pkt), "N0RLY-1", bytes([50, 20, 45, 10]))
-                self.assertEqual(got, bytes.fromhex(relayed))
-                n += 1
-        self.assertGreater(n, 5)
-
-    def test_standard_repeated_as_text(self):
-        self.assertEqual(digi.build_frame(b"", "standard", b"A>B,C*:>x", CALL, b"\0\0\0\0"), b"<\xff\x01A>B,C*:>x")
-
-
 class TestStationRepeats(unittest.TestCase):
     def setUp(self):
         self._delay = station.DIGI_DELAY_S
@@ -136,14 +95,10 @@ class TestStationRepeats(unittest.TestCase):
         tx = [e for e in self.st.heard_since(0) if e["dir"] == "tx"]
         self.assertEqual((tx[0]["kind"], tx[0]["source"]), ("repeat", "N0TEST-7"))
 
-    def test_lacf_packet_relayed_with_signal_report(self):
-        frame, _ = frames.encode(b"N0TEST-7>APLRT1,WIDE1-1:!3704.20N/12133.80W>trail", "lacf")
-        self.st._received(frame, -80.0, -14.0, 0)
-        out = self.wait_sent(1)[0]
-        text, details = lacf.decode(out)
-        self.assertEqual(text, f"N0TEST-7>APLRT1,{CALL}*:!3704.20N/12133.80W>trail".encode())
-        self.assertEqual(details["relay_tuples"], 1)
-        self.assertEqual(out[-5:-2], bytes([50, 20, 45]))   # RSSI -80, SNR -14, offset 0; then time to hop, mask
+    def test_other_frame_types_are_not_repeated(self):
+        self.st._received(b"<\xff\x02N0TEST-7>APLRT1,WIDE1-1:>trail", -80.0, -14.0, 0)
+        time.sleep(0.3)
+        self.assertEqual(self.st.radio.sent, [])
 
     def test_same_packet_only_once(self):
         self.st._received(b"<\xff\x01N0TEST-7>APLRT1,WIDE1-1:>once", -100.0, 2.0, 0)

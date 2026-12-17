@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from lora_aprs_pi import config, frames, lacf, mqtt
+from lora_aprs_pi import config, frames, mqtt
 
 RADIO = {"freq_mhz": 433.775, "bw_khz": 125, "sf": 12, "cr": 5}
 PKT = b"N0TEST-7>APLRT1,K6ATV-10*,WIDE2-1:!3704.20N/12133.80W>trail"
@@ -85,10 +85,7 @@ class TestEvents(unittest.TestCase):
 
     def test_classify(self):
         self.assertEqual(mqtt.classify(b"<\xff\x01abc"), "plain")
-        if lacf.available():
-            # LACF with compressed content is "hybrid"; its plain-content form is "native" (the map counts both as LACF)
-            self.assertIn(mqtt.classify(lacf.encode(PKT)), ("hybrid", "native"))
-        self.assertEqual(mqtt.classify(b"<\xff\x81x"), "ppm_full")
+        self.assertEqual(mqtt.classify(b"<\xff\x81x"), "unknown")
         self.assertEqual(mqtt.classify(b"hello"), "unknown")
 
     def test_rx_line(self):
