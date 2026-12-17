@@ -102,8 +102,12 @@ second a gateway HAT.
   30 dBm (M30S) one. If you can't read the label, leave it on M33S.
 - **Gateway HATs need one more install step:** run `sudo CONCENTRATOR=1 ./install.sh`. See
   [RAK2287 concentrator](#rak2287-concentrator-sf5-to-sf12-at-once).
-- **The Nebra miner is grayed out on ordinary Pis.** It works only on the miner's own Compute Module 3. On the
-  miner it's the other way round: the other HATs are grayed out.
+- **Boards that can't work on your Pi are grayed out,** because their pins are used for something
+  else there. On an ordinary Pi that's the Nebra miner, as in the first picture. On a Nebra miner
+  it's all the other HATs:
+
+  <img src="docs/images/setup-boards-nebra.png" alt="The Board list on a Nebra miner: the MeshAdv, RAK, Seeed, Elecrow and Nebra Pi HATs are grayed out; Other board and Nebra Outdoor Gen 1 miner can be picked" width="420">
+
 - After you save, the line under **Board** says whether the radio was found. It can't tell which module
   you have, so check the label.
 - The page says when a board and module haven't been tried together yet. If yours is one of those,
