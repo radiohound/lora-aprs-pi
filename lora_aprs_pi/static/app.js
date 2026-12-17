@@ -101,6 +101,8 @@ function renderStatus(s) {
     $("#lamp-text").textContent = `Listening on ${r.freq_mhz.toFixed(3)} MHz`;
   }
 
+  showBoardResult();
+
   $("#s-radio").textContent = r.state === "error" ? r.error : radioText;
   $("#s-radio").className = r.state === "error" ? "bad" : "";
   // What the receiver hears between packets. A MeshAdv E22 board on a quiet site reads about -100 dBm
@@ -351,6 +353,7 @@ function listModules(p) {
 
 function boardPicked() {
   if (!options) return;
+  $("#save-msg").textContent = "";                     // it was about the board saved before
   const pairs = pairsOf($("#board").value);
   // a newly picked HAT starts with the module it has been tried with, or else the first one
   $("#profiles").value = pairs.length ? (pairs.find(([, p]) => p.tried) || pairs[0])[0] : $("#board").value;
@@ -361,9 +364,34 @@ function boardPicked() {
 
 function modulePicked() {
   if (!options) return;
+  $("#save-msg").textContent = "";
   $("#profiles").value = pairsOf($("#board").value).find(([, p]) => p.module === $("#module").value)[0];
   clearError($("#profiles"));
   boardChanged();
+}
+
+// Beside the Board list: whether the saved board's radio answers. Also tells the save message, as
+// the list is often scrolled away when Save is pressed.
+let radioSaved = false;
+
+function showBoardResult() {
+  const out = $("#board-result"), r = lastStatus && lastStatus.radio;
+  out.hidden = !r || !options;
+  if (out.hidden) return;
+  const say = (cls, text) => {
+    if (out.textContent !== text) out.textContent = text;          // unchanged text isn't read out again
+    out.className = `board-result ${cls}`;
+  };
+  if ($("#profiles").value !== r.profile) { say("muted", "Save to try this board."); return; }
+  if (r.state === "error") say("bad", r.error);
+  else if (r.state !== "ok") say("muted", "Trying the radio…");
+  else if (lastStatus.simulate) say("muted", "Simulated radio: no board is in use.");
+  else say("good", "Radio found and working.");
+  if (radioSaved && (r.state === "error" || r.state === "ok")) {
+    radioSaved = false;
+    $("#save-msg").className = r.state === "error" ? "save-msg bad" : "save-msg";
+    $("#save-msg").textContent = r.state === "error" ? `Saved, but: ${r.error}` : "Saved. The radio is working.";
+  }
 }
 
 function showBoardHints(p) {
@@ -570,6 +598,7 @@ function boardChanged() {
   channelsChanged();
   const p = options.profiles[$("#profiles").value];
   showBoardHints(p);
+  showBoardResult();
   for (const id of ["sf5", "sf6"]) {                 // only the concentrator board can use SF5 and SF6
     const o = $("#" + id);
     o.hidden = o.disabled = !p.channels;
@@ -632,6 +661,12 @@ $("#settings-form").addEventListener("submit", async (ev) => {
     if (newPw) password = newPw;
     $("[name='web.password']").value = "";
     loadSettings();
+    const st = await api("/api/status").catch(() => null);
+    if (st && st.radio.state === "starting") {         // the radio settings changed: say how it went
+      radioSaved = true;
+      $("#save-msg").textContent = "Saved. Trying the radio…";
+    }
+    if (st) renderStatus(st);
   }
 });
 

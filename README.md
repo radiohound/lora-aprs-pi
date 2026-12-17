@@ -103,6 +103,8 @@ second a gateway HAT.
 - **Gateway HATs need one more install step:** run `sudo CONCENTRATOR=1 ./install.sh`. See
   [RAK2287 concentrator](#rak2287-concentrator-sf5-to-sf12-at-once).
 - **The Nebra miner is grayed out on ordinary Pis.** It works only on the miner's own Compute Module 3.
+- After you save, the line under **Board** says whether the radio was found. It can't tell which module
+  you have, so check the label.
 - The page says when a board and module haven't been tried together yet. If yours is one of those,
   please report whether it worked.
 
@@ -389,8 +391,9 @@ Logs: `journalctl -u lora-aprs-pi -f`
 
 ## Troubleshooting
 
-- **"The radio did not answer over SPI"**: SPI isn't on (reboot after
-  installing), the HAT isn't seated, or the wrong board is selected.
+- **"No answer from the radio"** or **"No answer from the gateway module"**: the HAT or
+  module isn't seated, or the wrong board is selected. The log has the details.
+- **"SPI isn't on yet"**: restart the Pi after installing.
 - **"GPIO nn is in use by another program"**: something else is using the HAT,
   such as meshtasticd or Dire Wolf with LoRa. Stop it first.
 - **No hotspot appears**: WiFi needs a country set

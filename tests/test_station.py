@@ -180,6 +180,26 @@ class TestStation(unittest.TestCase):
         self.assertEqual(errs, {})
         self.st.radio_dirty = False
 
+    def test_result_shown_is_always_the_saved_boards(self):
+        self.wait_for(lambda: self.st.status()["radio"]["state"] == "ok")
+        self.st.stop()                                               # drive it by hand from here
+        self.st.radio_dirty = False
+        self.assertEqual(self.st.change_settings({"radio": {"profile": "meshadv_m30s"}}), {})
+        r = self.st.status()["radio"]
+        self.assertEqual((r["state"], r["profile"]), ("starting", "meshadv_m30s"))     # not the old board's "ok"
+        self.st._open_radio()                                        # settings changed again while it was starting
+        self.assertEqual(self.st.status()["radio"]["state"], "starting")
+        self.st._radio_failed("from the old board")
+        self.assertEqual((self.st.radio_state, self.st.radio_error), ("starting", None))
+        self.st.radio_dirty = False
+        self.st._radio_failed("from the new board")
+        self.assertEqual((self.st.radio_state, self.st.radio_error), ("error", "from the new board"))
+
+    def test_other_settings_do_not_restart_the_radio_result(self):
+        self.wait_for(lambda: self.st.status()["radio"]["state"] == "ok")
+        self.assertEqual(self.st.change_settings({"beacon": {"comment": "x"}}), {})
+        self.assertEqual(self.st.status()["radio"]["state"], "ok")
+
     def test_comment_every_n_beacons(self):
         self._setup_beacon(comment="Hill digi", comment_every=3)
         self.wait_for(lambda: self.st.radio is not None)

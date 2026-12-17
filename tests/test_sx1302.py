@@ -361,18 +361,28 @@ class DriverTest(unittest.TestCase):
 
     def test_start_failure_reported(self):
         os.environ["FAKE_CONC_FAIL"] = "1"
-        with self.assertRaises(RadioError) as cm:
+        with mock.patch("os.path.exists", return_value=True), self.assertLogs("sx1302", "WARNING") as logs:
+            with self.assertRaises(RadioError) as cm:
+                self.radio.begin(settings())
+        self.assertIn("No answer from the gateway module", str(cm.exception))
+        self.assertIn("could not start", logs.output[-1])             # the details are in the log
+
+    def test_start_failure_without_spi_says_so(self):
+        os.environ["FAKE_CONC_FAIL"] = "1"
+        with mock.patch("os.path.exists", return_value=False), self.assertRaises(RadioError) as cm:
             self.radio.begin(settings())
-        self.assertIn("could not start", str(cm.exception))
+        self.assertIn("SPI isn't on yet", str(cm.exception))
 
     def test_exit_without_a_reason_is_reported_at_once(self):
         os.environ["FAKE_CONC_CRASH"] = "1"
         started = time.monotonic()
-        with self.assertRaises(RadioError) as cm:
-            self.radio.begin(settings())
+        with mock.patch("os.path.exists", return_value=True), self.assertLogs("sx1302", "WARNING") as logs:
+            with self.assertRaises(RadioError) as cm:
+                self.radio.begin(settings())
         self.assertLess(time.monotonic() - started, 5)
-        self.assertIn("exited with code 3", str(cm.exception))
-        self.assertIn("something broke in the HAL", str(cm.exception))
+        self.assertIn("No answer from the gateway module", str(cm.exception))
+        self.assertIn("exited with code 3", logs.output[-1])
+        self.assertIn("something broke in the HAL", logs.output[-1])
 
     def test_restart_is_not_upset_by_the_old_run(self):
         for _ in range(5):

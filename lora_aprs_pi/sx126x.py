@@ -8,8 +8,11 @@ Commands and register addresses are from the Semtech SX1261/2 datasheet;
 the SX1268 (433 MHz E22 modules) uses the same command set.
 """
 
+import logging
 import math
 import time
+
+log = logging.getLogger("sx126x")
 
 
 class RadioError(Exception):
@@ -110,6 +113,23 @@ def bw_code(bw_khz):
     raise RadioError(f"unsupported bandwidth {bw_khz} kHz")
 
 
+def spi_missing(bus, dev):
+    """What to tell the user when the Pi has no /dev/spidev for this board."""
+    if bus == 0:
+        return ("SPI isn't on yet, so the Pi can't talk to the HAT. Restart the Pi. If this message comes back, "
+                "run the installer again and restart.")
+    return (f"This board's SPI port (/dev/spidev{bus}.{dev}) isn't on yet. Follow the steps for this board in "
+            "docs/concentrator.md, then restart the Pi.")
+
+
+def no_answer(prof):
+    """What to tell the user when the radio chip on a single-radio board doesn't answer."""
+    if prof.get("hat"):
+        return ("No answer from the radio. Check that the HAT is pushed all the way onto the pins and that you "
+                "picked the right board.")
+    return "No answer from the radio. Check that the board is connected and that the pins you entered are right."
+
+
 class Gpio:
     """Raspberry Pi GPIO lines through lgpio."""
 
@@ -207,8 +227,10 @@ class Spi:
         self.spi = spidev.SpiDev()
         try:
             self.spi.open(bus, dev)
+        except FileNotFoundError as exc:
+            raise RadioError(spi_missing(bus, dev)) from exc
         except OSError as exc:
-            raise RadioError(f"cannot open /dev/spidev{bus}.{dev}; is SPI turned on? ({exc})") from exc
+            raise RadioError(f"cannot open /dev/spidev{bus}.{dev} ({exc})") from exc
         self.spi.mode = 0
         self.spi.max_speed_hz = int(hz)
         self.gpio = gpio
@@ -264,7 +286,8 @@ class SX126x:
         end = time.monotonic() + timeout
         while self.gpio.read(pin):
             if time.monotonic() > end:
-                raise RadioError("radio stays busy; check the HAT is seated and the BUSY pin")
+                log.warning("the BUSY pin stays high")
+                raise RadioError(no_answer(self.p))
             time.sleep(0.0002)
 
     def _cmd(self, opcode, *params):
@@ -327,7 +350,8 @@ class SX126x:
         self._cmd(SET_PACKET_TYPE, 0x01)                   # LoRa
         self.write_reg(REG_SYNC_WORD, sync_word_bytes(0x12))
         if self.read_reg(REG_SYNC_WORD, 2) != sync_word_bytes(0x12):
-            raise RadioError("the radio did not answer over SPI; check SPI is on and the HAT profile")
+            log.warning("the radio chip did not give back the sync word written to it")
+            raise RadioError(no_answer(self.p))
         self.configure(settings)
 
     def configure(self, s):

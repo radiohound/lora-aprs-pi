@@ -16,7 +16,7 @@ from .sx126x import RadioError
 
 log = logging.getLogger("station")
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 DIGI_DELAY_S = (0.5, 2.0)      # random wait before repeating, so digipeaters don't all key up at once
 FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15
@@ -175,7 +175,8 @@ class Station:
             radio.close()
             raise
         self.radio = radio
-        self.radio_state = "ok"
+        # settings saved while this one was starting: the result to show is the next one's
+        self.radio_state = "starting" if self.radio_dirty else "ok"
         self.radio_error = None
         log.info("radio ready: %s, %.3f MHz SF%d", prof["label"], settings["freq_mhz"], settings["sf"])
 
@@ -236,8 +237,10 @@ class Station:
 
     def _radio_failed(self, msg):
         log.error("radio: %s", msg)
-        self.radio_state = "error"
-        self.radio_error = msg
+        if self.radio_dirty:                         # about the settings before the ones just saved
+            self.radio_state, self.radio_error = "starting", None
+        else:
+            self.radio_state, self.radio_error = "error", msg
         self._close_radio()
         self.radio_retry_at = time.time() + RADIO_RETRY_S
 
@@ -623,6 +626,7 @@ class Station:
             self.cfg = new
             if new["radio"] != old["radio"]:
                 self.radio_dirty = True
+                self.radio_state, self.radio_error = "starting", None    # until the new settings have been tried
             if (new["beacon"]["status_text"], new["beacon"]["status_every_h"]) != \
                     (old["beacon"]["status_text"], old["beacon"]["status_every_h"]):
                 self.aprs_status_due = min(self.aprs_status_due, time.time() + STATUS_AFTER_BEACON_S)
@@ -690,7 +694,7 @@ class Station:
                 "callsign": cfg["station"]["callsign"],
                 "radio": {
                     "state": self.radio_state, "error": self.radio_error,
-                    "board": prof["label"], "freq_mhz": rs["freq_mhz"], "sf": rs["sf"],
+                    "board": prof["label"], "profile": cfg["radio"]["profile"], "freq_mhz": rs["freq_mhz"], "sf": rs["sf"],
                     "bw_khz": rs["bw_khz"], "cr": rs["cr"], "chip_dbm": rs["chip_dbm"],
                     "antenna_dbm": hardware.antenna_power(rs["chip_dbm"], prof),
                     "max_antenna_dbm": hardware.antenna_power(prof["max_chip_dbm"], prof),

@@ -162,6 +162,8 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
   background: var(--paper); padding: 8px 0 12px; border-top: 1px solid var(--line);
 }
 .savebar .primary { margin: 0; }
+.board-result { margin: 6px 0; font-weight: 600; }
+.board-result.muted { color: var(--muted); }
 .save-msg { min-height: 1.5em; margin: 0 0 6px; font-size: 0.9375rem; }
 .save-msg.bad { color: var(--fault); }
 

@@ -29,7 +29,7 @@ import threading
 import time
 
 from . import hardware
-from .sx126x import Gpio, RadioError, airtime_s
+from .sx126x import Gpio, RadioError, airtime_s, spi_missing
 
 log = logging.getLogger("sx1302")
 
@@ -148,8 +148,8 @@ class SX1302:
             raise RadioError(wrong)
         exe = self.p.get("helper") or helper_path()
         if not exe:
-            raise RadioError("the concentrator program isn't built: run  make -C concentrator  "
-                             "(or reinstall with  sudo CONCENTRATOR=1 ./install.sh)")
+            raise RadioError("Gateway HATs need one more install step. On the Pi, in the lora-aprs-pi folder, run:  "
+                             "sudo CONCENTRATOR=1 ./install.sh")
         self.settings = dict(settings)
         main = int(round(float(settings["freq_mhz"]) * 1e6))
         if not self.p["tx_min_hz"] <= main <= self.p["tx_max_hz"]:
@@ -172,7 +172,7 @@ class SX1302:
             kind, rest = self.replies.get(timeout=READY_TIMEOUT_S)
         except queue.Empty:
             self.close()
-            raise RadioError("the concentrator did not start in time" + self._why())
+            raise RadioError(self._no_start("it did not start in time"))
         if kind == "EOF":                        # it ended without saying why
             try:
                 code = self.proc.wait(timeout=2)
@@ -181,9 +181,11 @@ class SX1302:
             self._threads[1].join(timeout=1)     # let its last messages arrive
             self.close()
             how = "closed its output" if code is None else f"exited with code {code}"
-            raise RadioError(f"the concentrator did not start: the program {how}" + self._why())
+            raise RadioError(self._no_start(f"the program {how}"))
         if kind != "READY":
             self.close()
+            if rest.startswith("could not start"):       # the chip didn't answer
+                raise RadioError(self._no_start(rest))
             raise RadioError(f"the concentrator did not start: {rest}" + self._why())
         self.eui = rest.strip()
         if std and settings.get("rx_extra_mhz"):
@@ -256,6 +258,16 @@ class SX1302:
             self._hal_logged.clear()
         self._hal_logged[key] = (now, 0)
         log.warning("hal: %s%s", line, f" ({skipped} more like it since the last one shown)" if skipped else "")
+
+    def _no_start(self, detail):
+        """What to tell the user when the concentrator doesn't start; the details go to the log."""
+        log.warning("the concentrator did not start: %s%s", detail, self._why())
+        bus, dev = self.p["spi_bus"], self.p["spi_dev"]
+        if not os.path.exists(f"/dev/spidev{bus}.{dev}"):
+            return spi_missing(bus, dev)
+        seated = "in its slot" if self.p.get("only_model") else "in its slot and the HAT is pushed all the way onto the pins"
+        return (f"No answer from the gateway module. Check that the module is firmly {seated}, that you picked the "
+                "right board, and that no other gateway program is running.")
 
     def _why(self):
         tail = [t for t in self.stderr_tail if "ERROR" in t] or self.stderr_tail[-2:]

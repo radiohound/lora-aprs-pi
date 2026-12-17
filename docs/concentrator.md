@@ -76,8 +76,8 @@ On the setup page:
 
 1. **Board:** choose your HAT, then the **module** on it (for this page's
    parts, the RAK Pi HAT and the RAK2287). The default
-   is a different board, and until this is changed the page reports that the radio
-   did not answer over SPI. See [HATs and modules](#hats-and-modules).
+   is a different board, and until this is changed the page reports no answer from
+   the radio. See [HATs and modules](#hats-and-modules).
 2. **Callsign:** your own.
 3. **GPS device:** `/dev/serial0`, at 9600 baud.
 4. For a first test, leave the beacon and digipeater off, so you can check
@@ -313,9 +313,9 @@ To see radio problems, restarts and messages from Semtech's library:
   saved. One that you can't explain means the radio restarted.
 - `hal:` lines are errors and warnings from Semtech's library. The same kind is
   shown at most once a minute. One line does not necessarily mean a fault.
-- **The radio did not answer over SPI**, naming a different HAT: the board has
+- **No answer from the radio**, with a different HAT on the Status page: the board has
   not been changed on the setup page.
-- **The concentrator did not start:** check that the board is seated, that SPI is
+- **No answer from the gateway module:** check that the board is seated, that SPI is
   on (reboot once after installing) and that no packet forwarder is running.
 - **The status says OK but nothing is heard:** OK does not prove the radio is
   receiving. Send a test packet, from a few metres away or more.

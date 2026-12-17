@@ -173,8 +173,9 @@ class TestDriver(unittest.TestCase):
 
     def test_dead_radio_is_reported(self):
         radio, _, _, _ = make_radio(alive=False)
-        with self.assertRaises(sx.RadioError):
+        with self.assertLogs("sx126x", "WARNING"), self.assertRaises(sx.RadioError) as cm:
             radio.begin(SETTINGS)
+        self.assertIn("No answer from the radio", str(cm.exception))
 
     def test_receive_reads_payload_and_signal(self):
         radio, chip, _, _ = make_radio()
