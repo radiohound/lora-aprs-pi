@@ -13,6 +13,7 @@ from what is [only in the code](#in-the-code-not-tried-on-hardware) and what is
 - [Parts](#parts)
 - [Install](#install)
 - [Set up](#set-up)
+- [Ebyte E106 in a Nebra Outdoor Gen 1 miner](#ebyte-e106-in-a-nebra-outdoor-gen-1-miner)
 - [How it behaves](#how-it-behaves)
 - [Tested on hardware](#tested-on-hardware)
 - [Extra channels](#extra-channels)
@@ -84,6 +85,31 @@ On the setup page:
 
 Nothing else may use the concentrator: stop any LoRaWAN packet forwarder
 (`lora_pkt_fwd`, ChirpStack's concentratord) first.
+
+## Ebyte E106 in a Nebra Outdoor Gen 1 miner
+
+A Nebra Outdoor Gen 1 miner has a Compute Module 3 and a mini PCIe slot wired for an
+SX1302 module. An Ebyte E106-433G27P2 works there. Put it in the **LoRa concentrator
+slot**, not the one next to the SIM holder, which has USB only.
+
+The slot is on a different SPI port from the RAK HAT. Turn that on once, then reboot:
+
+    echo 'dtoverlay=spi1-3cs' | sudo tee -a /boot/firmware/config.txt
+    sudo reboot
+
+Install with `CONCENTRATOR=1` as above, and choose **Nebra Outdoor Gen 1 miner** on the
+setup page. The module is on `/dev/spidev1.2`, with its reset on GPIO 38.
+
+- **Power figures are labels, not measurements.** Ebyte's table of power settings was not
+  found, so RAK's is used, and only up to its 14 dBm row, the highest that was tried. The
+  real output there may be well above 14 dBm: similar 915 MHz modules give about 24 dBm
+  at the same chip setting. Measure it before raising the limit.
+- **Signal strengths are approximate:** they use RAK's correction.
+- **Tried in December 2026**, on one Nebra at 433.775 MHz: receiving SF12 (the weakest
+  packet at an SNR of -9.25 dB) and SF5, beacons, messages in both directions, and the
+  station starting by itself after a reboot.
+- **Not tried yet:** the digipeater on this board, SF6 to SF11, extra channels, the Nebra's
+  GPS, measured output power, long runs.
 
 ## How it behaves
 

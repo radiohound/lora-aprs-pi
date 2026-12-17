@@ -44,6 +44,23 @@ PROFILES = {
                    (25, 1, 13), (26, 1, 14), (27, 1, 15)],
         "pa_gain_db": 0, "max_chip_dbm": 27,
     },
+    "nebra_e106_433": {
+        # The same SX1302 as the RAK2287, on the LoRa slot of a Nebra Outdoor Gen 1 miner (Compute
+        # Module 3). Needs dtoverlay=spi1-3cs; spidev1.2 and GPIO 38 are from Nebra's hm-pyhelper.
+        "label": "Nebra Outdoor Gen 1 miner, Ebyte E106-433G27P2 SX1302 module - hears SF5 to SF12 at once",
+        "driver": "sx1302",
+        "spi_bus": 1, "spi_dev": 2,
+        "reset": 38, "power_en": -1,
+        "radio": "sx1250", "single_input": True,
+        "rssi_offset": -207.0,                       # RAK's value: not calibrated for the E106
+        "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
+        # RAK's EU433 rows up to power index 9, the highest tried on the air. Ebyte's own table was
+        # not found, so the dBm are labels: the real output may be well above them (similar 915 MHz
+        # modules give about 24 dBm at index 9). Measure it before adding the rows above this.
+        "tx_lut": [(-6, 0, 0), (-3, 0, 1), (0, 0, 2), (3, 1, 3), (6, 1, 4), (10, 1, 5), (11, 1, 6),
+                   (12, 1, 7), (13, 1, 8), (14, 1, 9)],
+        "pa_gain_db": 0, "max_chip_dbm": 14,
+    },
     "custom": {
         "label": "Other SX1262 / SX1268 board (enter the pins)",
         "spi_bus": 0, "spi_dev": 0, "spi_hz": 2_000_000,

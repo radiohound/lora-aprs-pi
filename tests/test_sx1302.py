@@ -242,6 +242,19 @@ class DriverTest(unittest.TestCase):
                      "--sf-max 12", "--tx-min 433050000", "--lut -6:0:0,"):
             self.assertIn(part, args)
 
+    def test_nebra_e106_pins_and_power_limit(self):
+        prof = dict(hardware.PROFILES["nebra_e106_433"], helper=FAKE)
+        self.radio = SX1302(prof, gpio=self.gpio)
+        self.radio.begin(settings())
+        self.assertEqual(self.gpio.writes, [(38, 0), (38, 1), (38, 0)])
+        args = open(self.args).read().split()
+        self.assertEqual(args[args.index("--spi") + 1], "/dev/spidev1.2")
+        rows = [r.split(":") for r in args[args.index("--lut") + 1].split(",")]
+        self.assertEqual(max(int(r[2]) for r in rows), 9)            # nothing above what was tried
+        for asked, sent in ((27, 14), (14, 14), (9, 6), (-20, -6)):
+            self.assertEqual(hardware.chip_power(asked, prof), sent, asked)
+        self.assertEqual(self.radio.transmit(b"<\xff\x01hello", chip_dbm=14), 1.234)
+
     def test_receives_every_sf(self):
         self.radio.begin(settings())
         got = self._poll(3)
