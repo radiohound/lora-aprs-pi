@@ -67,7 +67,7 @@ class StationTest(unittest.TestCase):
             st = Station(os.path.join(d, "config.json"), simulate=True)
             taken = []
             st.voice = type("V", (), {"packet": lambda self, raw: taken.append(raw) or True})()
-            heard = {"sf": 7, "bw_khz": 125, "cr": 5, "freq_mhz": 433.400}
+            heard = {"sf": 7, "bw_khz": 125, "cr": 5, "freq_mhz": 433.200}
             st._received(packet(0), -80.0, 9.0, 0, heard)
             self.assertEqual((len(taken), len(st.heard)), (1, 0))
             st._received(packet(0), -80.0, 9.0, 0, dict(heard, freq_mhz=433.775))

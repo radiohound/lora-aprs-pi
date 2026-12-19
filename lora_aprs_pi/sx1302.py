@@ -11,9 +11,10 @@ SX1302 demodulates SF5 to SF12 at the same time, so poll() also says which SF
 the SF it transmits on.
 
 Channel plan: radio 0 is tuned IF_OFFSET_HZ above the LoRa APRS frequency, so
-the main channel sits off the radio's centre (away from its DC point). Extra
-channels (radio.rx_extra_mhz) must be within MAX_IF_HZ of that centre, which is
-from 0.5375 MHz below to 0.9375 MHz above the main frequency.
+the main channel sits off the radio's centre (away from its DC point); it is
+tuned below instead when an extra channel needs that. Extra channels
+(radio.rx_extra_mhz) reach from 0.9375 MHz below to 0.9375 MHz above the main
+frequency, and all channels must be within 1.475 MHz of each other.
 With a bandwidth other than 125 kHz the multi-SF channels can't be used, and
 the single-SF "LoRa service" channel listens on the set SF and bandwidth only;
 extra channels are then left out, so every packet heard has the set bandwidth
@@ -53,9 +54,22 @@ def helper_path():
 
 
 def extra_range_mhz(freq_mhz, prof):
-    """The lowest and highest extra channel that fits with this main frequency."""
-    center = int(round(float(freq_mhz) * 1e6)) + int(prof.get("if_offset_hz", IF_OFFSET_HZ))
-    return (center - MAX_IF_HZ) / 1e6, (center + MAX_IF_HZ) / 1e6
+    """The lowest and highest extra channel that fits with this main frequency (not both at
+    once: all the channels of one setup have to fit around one radio centre)."""
+    main = int(round(float(freq_mhz) * 1e6))
+    off = int(prof.get("if_offset_hz", IF_OFFSET_HZ))
+    return (main - off - MAX_IF_HZ) / 1e6, (main + off + MAX_IF_HZ) / 1e6
+
+
+def radio_center(main, freqs, prof):
+    """Where to tune the radio (Hz) so every channel in freqs fits: above the main frequency
+    as usual, below it only when a channel needs that. Among the places that fit, one with no
+    channel on the centre (its DC point) is preferred. The usual place when nothing fits."""
+    off = int(prof.get("if_offset_hz", IF_OFFSET_HZ))
+    fits = [c for c in (main + off, main - off, main - off * 3 // 2)
+            if all(abs(f - c) <= MAX_IF_HZ for f in freqs)]
+    clear = [c for c in fits if all(abs(f - c) >= MIN_SPACING_HZ // 2 for f in freqs)]
+    return (clear or fits or [main + off])[0]
 
 
 def channel_plan(settings, prof):
@@ -64,7 +78,6 @@ def channel_plan(settings, prof):
     std is (Hz, SF, bandwidth kHz) for the single-SF channel, used when the bandwidth isn't 125 kHz.
     Raises RadioError when a channel can't be placed."""
     main = int(round(float(settings["freq_mhz"]) * 1e6))
-    center = main + int(prof.get("if_offset_hz", IF_OFFSET_HZ))
     bw = float(settings["bw_khz"])
     if bw not in (125, 250, 500):
         raise RadioError(f"the concentrator can't do {bw:g} kHz bandwidth; choose 125, 250 or 500")
@@ -77,6 +90,7 @@ def channel_plan(settings, prof):
     else:
         std = (main, int(settings["sf"]), int(bw))
     ordered = sorted(chans)
+    center = radio_center(main, chans or [main], prof)
     for a, b in zip(ordered, ordered[1:]):
         if b - a < MIN_SPACING_HZ:
             raise RadioError(f"{a / 1e6:.4f} and {b / 1e6:.4f} MHz are less than "
@@ -87,7 +101,8 @@ def channel_plan(settings, prof):
         if abs(f - center) > MAX_IF_HZ:
             low, high = extra_range_mhz(settings["freq_mhz"], prof)
             raise RadioError(f"{f / 1e6:.4f} MHz doesn't fit: with the main frequency at {main / 1e6:.4f} MHz, "
-                             f"extra channels must be from {low:.4f} to {high:.4f} MHz")
+                             f"extra channels must be from {low:.4f} to {high:.4f} MHz, "
+                             f"and all channels within {2 * MAX_IF_HZ / 1e6:g} MHz of each other")
     return center, chans, std
 
 

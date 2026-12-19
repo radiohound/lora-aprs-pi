@@ -51,6 +51,14 @@ class ChannelPlanTest(unittest.TestCase):
         with self.assertRaises(RadioError):
             channel_plan(settings(rx_extra_mhz=[434.855]), self.prof)
 
+    def test_centre_moves_below_only_when_a_channel_needs_it(self):
+        center, chans, _ = channel_plan(settings(rx_extra_mhz=[433.2]), self.prof)
+        self.assertEqual((center, chans), (433_575_000, [433_775_000, 433_200_000]))
+        center, _, _ = channel_plan(settings(rx_extra_mhz=[433.2, 433.575]), self.prof)
+        self.assertEqual(center, 433_475_000)          # not on top of the 433.575 channel
+        with self.assertRaises(RadioError):
+            channel_plan(settings(rx_extra_mhz=[433.2, 434.7]), self.prof)
+
     def test_wide_bandwidth_leaves_out_extra_channels(self):
         _, chans, std = channel_plan(settings(bw_khz=250, sf=9, rx_extra_mhz=[433.9, 439.0]), self.prof)
         self.assertEqual(chans, [])
@@ -75,8 +83,8 @@ class ExtraChannelSettingsTest(unittest.TestCase):
 
     def test_check_and_driver_agree_at_the_edges(self):
         prof = hardware.PROFILES["rak2287_433"]
-        for extra, ok in ((433.2374, False), (433.2375, True), (434.7125, True), (434.7126, False),
-                          (433.175, False), (433.2, False), (434.6, True)):
+        for extra, ok in ((432.8374, False), (432.8375, True), (434.7125, True), (434.7126, False),
+                          (433.2, True), (434.6, True)):
             errs, rd = self._errors(profile="rak2287_433", rx_channels=self._rows((extra, True)))
             self.assertEqual("radio.rx_channels.0" not in errs, ok, extra)
             if ok:

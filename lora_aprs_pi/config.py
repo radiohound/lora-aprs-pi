@@ -73,7 +73,7 @@ DEFAULTS = {
     },
     "voice": {                        # LoRa Voice from the pager, played here (receive only); no page setting yet
         "play": False,
-        "freq_mhz": 433.400,          # must also be ticked as an extra channel on a concentrator
+        "freq_mhz": 433.200,          # must also be ticked as an extra channel on a concentrator
         "device": "plughw:CARD=III",
     },
     "ble": {

@@ -289,10 +289,11 @@ the channels are checked and set up. On a radio, **reception on channels 2 and 3
 and **repeating on channel 3** have been tried (see the table under "Tested on
 hardware"). Channels 4 to 8 and repeating on channel 2 have not.
 
-The radio is tuned 200 kHz above the main frequency, and every channel has to fit
-around that point. So extra channels can be from **0.5375 MHz below to 0.9375 MHz
-above** the main frequency. With the main frequency on 433.775, that is 433.2375
-to 434.7125 MHz. How the antenna and the board's filters perform across that
+The radio is tuned 200 kHz above the main frequency, or below it when a channel
+needs that, and every channel has to fit around that one point. So extra channels
+can be up to **0.9375 MHz below or above** the main frequency (432.8375 to
+434.7125 MHz with the main on 433.775), but all of them have to be within
+1.475 MHz of each other. How the antenna and the board's filters perform across that
 range has not been checked, and neither have channels spaced closely enough to
 overlap.
 
