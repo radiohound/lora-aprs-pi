@@ -344,9 +344,10 @@ class Station:
     def _received(self, raw, rssi, snr, freq_offset=None, heard=None):
         """heard: what a multi-SF receiver (the SX1302) reports about how the packet came in -
         its SF, bandwidth, coding rate and channel - when that can differ from the settings."""
-        if self.voice and raw is not None and not raw.startswith(b"<\xff"):
+        speech = raw if raw is not None else (heard or {}).get("damaged")     # a damaged 2400 EC packet can be repaired
+        if self.voice and speech and not speech.startswith(b"<\xff"):
             on = heard["freq_mhz"] if heard else self.cfg["radio"]["freq_mhz"]
-            if abs(on - self.cfg["voice"]["freq_mhz"]) < 0.02 and self.voice.packet(raw):
+            if abs(on - self.cfg["voice"]["freq_mhz"]) < 0.02 and self.voice.packet(speech, raw is not None):
                 return                              # speech, not APRS: not listed, gated or repeated
         entry = {"dir": "rx", "rssi": rssi, "snr": snr}
         if heard:

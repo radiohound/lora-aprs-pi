@@ -2,17 +2,20 @@
 
 The packets are the pager's (lora-aprs-pager, voicelink.h): byte 0 holds the kind (high four
 bits) and the Codec2 mode (low four), bytes 1 and 2 the sequence number. A voice packet then
-carries 160 ms of speech as Codec2 frames. 2400 EC (mode 4) is not decoded yet.
+carries 160 ms of speech as Codec2 frames. 2400 EC (mode 4) has its own packet: voicefec.py.
 
 Needs libcodec2 and sox:  sudo apt install codec2 sox
 """
 
+import array
 import ctypes
 import ctypes.util
 import logging
 import queue
 import subprocess
 import threading
+
+from . import voicefec
 
 log = logging.getLogger("voice")
 
@@ -44,6 +47,30 @@ class Codec2:
         self.lib.codec2_destroy(self.state)
 
 
+class _Codebook(ctypes.Structure):
+    _fields_ = [("k", ctypes.c_int), ("log2m", ctypes.c_int), ("m", ctypes.c_int), ("cb", ctypes.POINTER(ctypes.c_float))]
+
+
+def ge_table():
+    """Codec2's pitch and loudness table, used to guess lost 2400 EC frames; None when the library keeps it to itself."""
+    try:
+        book = _Codebook.in_dll(ctypes.CDLL(ctypes.util.find_library("codec2") or "libcodec2.so"), "ge_cb")
+        if (book.k, book.m) != (2, 256):
+            raise ValueError("unexpected shape")
+        return [book.cb[i] for i in range(512)]
+    except (OSError, ValueError) as exc:
+        log.warning("Codec2's pitch table is not readable (%s): lost frames are guessed less well", exc)
+        return None
+
+
+def faded(pcm, fade):
+    s = array.array("h", pcm)
+    g0, g1 = fade
+    for i in range(len(s)):
+        s[i] = int(s[i] * (g0 + (g1 - g0) * i / len(s)))
+    return s.tobytes()
+
+
 class Speaker:
     """sox takes 8 kHz speech on its input and plays it at 48 kHz (a proper resampler, so "s" sounds survive)."""
 
@@ -66,18 +93,22 @@ class Speaker:
 class Player:
     """The radio loop hands packets in; a thread of its own decodes and plays, so the radio never waits."""
 
-    def __init__(self, device, codec=Codec2, speaker=Speaker):
-        self.device, self.codec, self.speaker = device, codec, speaker
+    def __init__(self, device, codec=Codec2, speaker=Speaker, table=ge_table):
+        self.device, self.codec, self.speaker, self.table = device, codec, speaker, table
+        self.ec = None                  # the 2400 EC transmission: [receiver, codec, speaker, next block]
         self.queue = queue.Queue(maxsize=400)
         self.thread = threading.Thread(target=self._run, name="voice", daemon=True)
         self.thread.start()
 
-    def packet(self, raw):
+    def packet(self, raw, crc_good=True):
         """True when raw is a voice packet (it is then taken care of here)."""
-        if len(raw) < 3 or raw.startswith(b"<\xff") or not K_CFG <= raw[0] >> 4 <= 6:
+        if len(raw) < 3 or raw.startswith(b"<\xff"):
+            return False
+        ec = voicefec.unpack(raw)                       # its bytes are scrambled, so this is tried first
+        if ec is None and (not crc_good or not K_CFG <= raw[0] >> 4 <= 6):
             return False
         try:
-            self.queue.put_nowait(bytes(raw))
+            self.queue.put_nowait((bytes(raw), ec, crc_good))
         except queue.Full:
             pass
         return True
@@ -90,18 +121,77 @@ class Player:
         over = None                     # the transmission being played: [mode, codec, speaker, next seq, heard, lost]
         while True:
             try:
-                raw = self.queue.get(timeout=END_SILENCE_S if over else None)
+                item = self.queue.get(timeout=END_SILENCE_S if over or self.ec else None)
             except queue.Empty:
+                item = False
+            if not item:
                 over = self._finish(over)
+                self._finish_ec()
+                if item is None:
+                    return
                 continue
-            if raw is None:
-                self._finish(over)
-                return
+            raw, ec, crc_good = item
             try:
-                over = self._handle(over, raw)
+                if ec:
+                    over = self._finish(over)
+                    self._handle_ec(raw, ec, crc_good)
+                else:
+                    if raw[0] >> 4 in (K_CFG, K_END):
+                        self._finish_ec(raw[3] if raw[0] >> 4 == K_END and len(raw) >= 5 else None)
+                    over = self._handle(over, raw)
             except Exception:
                 log.exception("voice playback failed")
                 over = self._finish(over)
+                self.ec = None
+
+    def _handle_ec(self, raw, u, crc_good):
+        seq = u["seq"]
+        if self.ec and self.ec[0].max_seq > seq + MAX_GAP:                  # another transmission began
+            self._finish_ec()
+        if not self.ec:
+            rx = voicefec.Receiver(self.table())
+            if not rx.store(u, crc_good):
+                return
+            self.ec = [rx, self.codec(MODES[1][2]), self.speaker(self.device), max(0, seq - 1)]
+        elif not self.ec[0].store(u, crc_good):
+            return
+        rx = self.ec[0]
+        if crc_good and len(raw) == voicefec.PACKET_BYTES + 1 and raw[-1] == 0x04:       # the last packet says so
+            rx.total = seq + 1
+        # a block is complete once the packet after it has been passed
+        self._play_blocks(rx.total - 1 if rx.total is not None else rx.max_seq)
+
+    def _play_blocks(self, until):
+        rx, codec, speaker, block = self.ec
+        while block < until:
+            out = []
+            for f in range(block * voicefec.FRAMES, (block + 1) * voicefec.FRAMES):
+                frame, fade = rx.play(f)
+                pcm = codec.decode(frame) if frame else bytes(320)
+                out.append(faded(pcm, fade) if fade else pcm)
+            speaker.write(b"".join(out))
+            block += 1
+        self.ec[3] = block
+
+    def _finish_ec(self, total=None):
+        if not self.ec:
+            return
+        rx = self.ec[0]
+        try:
+            if total and rx.total is None and total > rx.max_seq:
+                rx.total = total
+            if rx.total is not None:
+                self._play_blocks(rx.total - 1)
+            else:                       # the end was lost: play the block still waiting for its odd frames
+                last = rx.max_seq
+                rx.max_seq += 1
+                self._play_blocks(last + 1)
+        finally:
+            _, codec, speaker, blocks = self.ec
+            self.ec = None
+            speaker.close()
+            codec.close()
+            log.info("2400 EC transmission over: %d blocks played", blocks)
 
     def _handle(self, over, raw):
         kind, mode, seq = raw[0] >> 4, raw[0] & 15, raw[1] | raw[2] << 8

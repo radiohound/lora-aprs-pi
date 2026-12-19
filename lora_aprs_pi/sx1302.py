@@ -297,6 +297,8 @@ class SX1302:
         meta = {"freq_mhz": int(freq) / 1e6, "if_chain": int(ifc), "sf": int(sf), "bw_khz": int(bw),
                 "cr": int(cr), "rssi_signal": float(rssis), "count_us": int(count)}
         payload = None if crc == "bad" or hexdata == "-" else bytes.fromhex(hexdata)
+        if crc == "bad" and hexdata != "-":
+            meta["damaged"] = bytes.fromhex(hexdata)            # for the voice listener, which may repair it
         return (payload, float(rssic), float(snr), int(fo), meta)
 
     # ---- the station's calls ----
