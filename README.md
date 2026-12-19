@@ -241,6 +241,42 @@ It is Bluetooth **LE**, not classic Bluetooth: choose "Bluetooth LE" or "BLE TNC
 - **aprs.fi on iPhone:** sending messages in that app is a paid in-app feature; receiving needs nothing. Its "Transmit using" switch must be on TNC, and the app must be open to transmit. Its position beacons (tocall APFII0, path WIDE1-1,WIDE2-1) are refused with the default setting.
 - **Status:** tried on a Raspberry Pi 4 with a RAK2287 and aprs.fi on an iPhone: pairing, heard packets to the phone, messages both ways and reconnecting after a reboot worked. The not-paired notice on the Status tab has not yet been run on a Pi. Other Pis, apps and Android are untested.
 
+## Voice over LoRa (experimental)
+
+Push-to-talk voice with a
+[LoRa APRS Pager or T-Deck](https://github.com/radiohound/lora-aprs-pager)
+running its LoRa Voice. It is off, with nothing about it on the page, until you
+tick **Settings → Voice → Voice over LoRa (experimental)**. A **Voice** tab then
+appears, from which you can:
+
+- **Call a station** and be called, as between a pager and a T-Deck: it rings,
+  you answer, you hold the button to talk and let go to listen. Turn **Voice
+  calls** on at the radio. The two must hear each other directly on the APRS
+  channel, where the call is set up.
+- **Talk on the channel without a call**: anyone using **Monitor voice channel**
+  hears you.
+- Choose the voice channel, spreading factor, speech rate, power, microphone
+  gain, headset volume, ringing, and answering by itself (your own callsign only).
+
+**You need** a USB headset, or a USB microphone and speaker, plugged into the Pi;
+it is found by itself. You talk and listen there, not through the phone showing
+the page. `install.sh` installs the two programs used (`codec2` and `sox`).
+
+**Boards.** A RAK2287 concentrator hears APRS and voice at once. A single-radio
+SX1262 HAT moves to the voice channel during a call or while the talk screen is
+open, and neither hears nor sends APRS meanwhile. **Voice has been tried on the
+RAK2287 only**; on single-radio HATs it is untested on real hardware.
+
+**Before you use it:** it needs an amateur licence where that frequency is an
+amateur band, your callsign is sent with every transmission, and it is not
+encrypted. **Set a settings password**: without one, anyone who can open the page
+can transmit. A transmission stops when you let go, when the page loses the Pi,
+or after 30 seconds. During a call the station holds its own beacons and
+digipeating.
+
+Speech is coded with [Codec2](https://github.com/drowe67/codec2) (David Rowe and
+contributors, LGPL 2.1), used as installed by the system.
+
 ## MQTT (the LoRa APRS map)
 
 Settings → **MQTT** sends what this station hears to the
@@ -391,6 +427,9 @@ make run        # a pretend radio at http://localhost:8080
 | `docs/concentrator.md` | The RAK2287 concentrator: setup, limits, test results and ideas |
 | `lora_aprs_pi/hardware.py` | Board pin profiles and the power limits |
 | `lora_aprs_pi/frames.py` | LoRa APRS frames |
+| `lora_aprs_pi/voice.py`, `talk.py`, `voicefec.py` | Voice over LoRa: playing what is heard, sending from the microphone, 2400 EC |
+| `lora_aprs_pi/voicecall.py`, `callctl.py`, `voicelink.py` | Voice calls: the rules, carrying them out, and the other voice packets |
+| `tools/voice_timing.py` | Can this Pi's concentrator send voice packets on time? (it transmits) |
 | `lora_aprs_pi/ble_tnc.py`, `ax25kiss.py` | Bluetooth LE TNC for a phone app: the BlueZ GATT service and pairing, and the AX.25 / KISS conversion with the rules for what a phone may send |
 | `lora_aprs_pi/aprs.py` | Building beacons, reading received packets |
 | `lora_aprs_pi/messages.py` | APRS messages: conversations, acks, retries, group text, bulletins, delete and undo |
