@@ -257,6 +257,44 @@ class Parrot(TwoStations):
         self.assertIn(rec["name"], b.recordings.csv())
         self.assertEqual(a.recordings.list(), [])
 
+    def test_both_ends_keep_a_record(self):
+        a, b = self.parrot()
+        self.assertEqual(a.change_settings({"voice": {"record": True}}), {})
+        a.recordings.codec = Codec
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: a.calls.call.peer_heard and b.calls.call.peer_heard), "no hello")
+        ident, why = a.talk_start()
+        self.assertIsNone(why)
+        for _ in range(5):
+            time.sleep(0.3)
+            a.talk_keep(ident)
+        a.talk_stop(ident)
+        done = lambda: a.recordings.list() and a.recordings.list()[0]["received"] is not None and a.recordings.list()[0]["audio"]
+        self.assertTrue(wait(done, 15), "no record of the echo")
+        records = a.recordings.list()
+        self.assertEqual(len(records), 1)                      # what was sent and what came back are one record
+        rec = records[0]
+        self.assertEqual((rec["kind"], rec["call"]), ("mine", "K6ATV-4"))
+        self.assertEqual(rec["received"], rec["total"])
+        self.assertEqual(rec["identical"], rec["total"])
+        self.assertEqual(rec["base_heard"]["got"], rec["total"])
+        self.assertAlmostEqual(rec["distance_km"], 14.46, delta=0.1)
+        self.assertEqual(rec["position_from"], "the fixed position")
+        self.assertIn("mine", a.recordings.csv())
+
+    def test_a_call_that_gets_nowhere_is_recorded(self):
+        a, b = self.parrot(calls="N6ABC")
+        self.assertEqual(a.change_settings({"voice": {"record": True}}), {})
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: a.calls.state() == voicecall.IDLE and a.calls.call.reason))
+        a.calls.call.reason = ""                              # declined is not a failure of the link
+        self.assertEqual(a.recordings.list(), [])
+        a.radio.transmit = lambda *args, **kw: 0.02           # nothing gets out
+        a.messenger.send_control = lambda to, text: {"state": "failed", "to": to}
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: a.recordings.list(), 10), "not recorded")
+        self.assertEqual(a.recordings.list()[0]["failed"], "No answer")
+
     def test_answers_nobody_else(self):
         a, b = self.parrot(calls="N6ABC")
         self.assertIsNone(a.calls.start("K6ATV-4"))

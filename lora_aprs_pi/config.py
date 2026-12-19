@@ -74,6 +74,7 @@ DEFAULTS = {
     "voice": {                        # LoRa Voice (a headset on the Pi), set on the page's Voice tab
         "play": False,
         "parrot": False,              # answer by itself, record, and send each transmission back
+        "record": False,              # keep a record of our own tests (the end away from the parrot)
         "parrot_calls": "",           # who it answers, without SSIDs; empty = our own callsign
         "parrot_delay_s": 4,
         "freq_mhz": 433.200,          # the voice channel; the concentrator listens there while voice is on
@@ -447,7 +448,7 @@ def check(cfg):
 
 
 def _check_voice(vc, errs):
-    for key in ("play", "ring", "auto_answer", "parrot"):
+    for key in ("play", "ring", "auto_answer", "parrot", "record"):
         vc[key] = bool(vc[key])
     vc["parrot_calls"] = " ".join(str(vc["parrot_calls"] or "").upper().replace(",", " ").split())
     if any(not (3 <= len(c.split("-")[0]) <= 6 and c.split("-")[0].isalnum()) for c in vc["parrot_calls"].split()):

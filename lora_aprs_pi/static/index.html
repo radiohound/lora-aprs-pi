@@ -333,6 +333,8 @@
         <p class="hint">Adds a <b>Voice</b> tab to talk with a pager or T-Deck through a USB headset plugged into the Pi. It is not encrypted. With a single-radio HAT, APRS pauses during a call.</p>
         <label class="check"><input type="checkbox" name="voice.parrot"> Parrot mode (for testing range alone)</label>
         <p class="hint">Answers calls by itself, records them and sends each transmission back. Needs Voice over LoRa ticked. No headset needed.</p>
+        <label class="check"><input type="checkbox" name="voice.record"> Record my range tests</label>
+        <p class="hint">For the station you take with you: keeps what you sent, what the parrot heard, the echo, and where you were. Also tick <b>Use the GPS position</b> under Beacon.</p>
         <div id="parrot-fields">
           <label>Answer only these call signs<input name="voice.parrot_calls" autocapitalize="characters" autocomplete="off" placeholder="Empty: your own, any number"></label>
           <label>Send it back after<select name="voice.parrot_delay_s"><option value="2">2 seconds</option><option value="4">4 seconds</option><option value="8">8 seconds</option><option value="15">15 seconds</option></select></label>

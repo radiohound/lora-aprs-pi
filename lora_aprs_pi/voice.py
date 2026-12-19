@@ -145,7 +145,7 @@ class Player:
         if len(raw) < 3 or raw.startswith(b"<\xff"):
             return False
         ec = voicefec.unpack(raw)                       # its bytes are scrambled, so this is tried first
-        if ec is None and (not crc_good or not K_CFG <= raw[0] >> 4 <= 6):
+        if ec is None and (not crc_good or not K_CFG <= raw[0] >> 4 <= 7):
             return False
         if ec or raw[0] >> 4 in (K_CFG, K_VOICE):       # hello, goodbye and reports are not somebody talking
             self.heard_at = time.monotonic()

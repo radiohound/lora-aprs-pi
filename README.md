@@ -295,6 +295,12 @@ ticked too) and take a second one, or a pager or T-Deck, out with you.
 - **The echo's power** is the *Voice power* setting, and can't be more than *Maximum power at the
   antenna* under Radio, so raise that too if you want a strong echo.
 
+On the station you take with you, tick **Record my range tests** (leave Parrot mode off), and
+**Use the GPS position** under Beacon. Its Voice tab then keeps, for each transmission: what you
+sent, what the parrot heard, the echo (audio, lost packets, how many came back identical), RSSI,
+SNR, noise floor, your position, speed, distance and the GPS time. A call that gets no answer is
+recorded too, with where you were.
+
 This is a loopback test with one operator, not a contact.
 
 ## MQTT (the LoRa APRS map)

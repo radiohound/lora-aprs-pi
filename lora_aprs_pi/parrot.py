@@ -24,7 +24,8 @@ log = logging.getLogger("parrot")
 NAME = re.compile(r"\d{8}-\d{6}-\d{3}_[A-Z0-9-]{3,9}\.(json|wav)")
 MIN_FREE = 200 * 1024 * 1024        # nothing is ever deleted to make room: recording just stops
 LISTED = 200
-COLUMNS = ("time_utc", "call", "distance_km", "bearing", "latitude", "longitude", "position_from", "freq_mhz", "sf", "mode",
+COLUMNS = ("kind", "time_utc", "gps_utc", "call", "failed", "speed_mph", "sent_dbm", "identical",
+           "base_got", "base_rssi_avg", "base_snr", "distance_km", "bearing", "latitude", "longitude", "position_from", "freq_mhz", "sf", "mode",
            "total", "received", "lost", "broken", "repaired", "rssi_avg", "rssi_min", "snr_avg", "snr_min", "noise_dbm",
            "echo_sent", "name")
 
@@ -144,6 +145,7 @@ class Store:
                 with open(os.path.join(self.folder, n)) as f:
                     rec = json.load(f)
                 rec.pop("packets", None)
+                rec.pop("sent", None)
                 rec["audio"] = os.path.isfile(os.path.join(self.folder, n[:-5] + ".wav"))
                 out.append(rec)
             except (OSError, ValueError):
@@ -156,6 +158,8 @@ class Store:
         w.writeheader()
         for rec in reversed(self.list(limit=None)):
             row = dict(rec)
-            row["lost"] = len(rec.get("lost_numbers", []))
+            row["lost"] = None if rec.get("received") is None else len(rec.get("lost_numbers", []))
+            home = rec.get("base_heard") or {}
+            row.update(base_got=home.get("got"), base_rssi_avg=home.get("rssi_avg"), base_snr=home.get("snr"))
             w.writerow(row)
         return buf.getvalue()

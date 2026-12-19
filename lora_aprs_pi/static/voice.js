@@ -83,14 +83,15 @@
   }
 
   let shown = "", asked = 0;
+  const mine = (r) => r.kind === "mine";
 
   async function recordings() {
-    if (!data.settings.parrot) { $("#v-recordings").hidden = true; return; }
+    if (!data.settings.parrot && !data.settings.record) { $("#v-recordings").hidden = true; return; }
     $("#v-recordings").hidden = view() !== "home";
     if (Date.now() - asked < 5000) return;
     asked = Date.now();
     const list = (await api("/api/voice/recordings")).recordings;
-    const key = JSON.stringify(list.map((r) => [r.name, r.echo_sent, r.audio]));
+    const key = JSON.stringify(list.map((r) => [r.name, r.echo_sent, r.audio, r.received, r.distance_km, r.base_heard && r.base_heard.got]));
     if (key === shown) return;                 // not rebuilt while one is playing
     const first = !shown;                      // the newest starts opened
     shown = key;
@@ -100,18 +101,28 @@
       box.dataset.name = r.name;
       box.open = open.has(r.name) || (first && i === 0);
       head.append(el("b", "", [r.call, new Date(r.time * 1000).toLocaleTimeString(), r.distance_km == null ? null : `${r.distance_km} km`].filter((x) => x != null).join(" · ")),
-        el("small", "", `${r.received} of ${r.total} packets · SF${r.sf} ${modeName(r.mode)}`));
+        el("small", "", mine(r) ? [r.failed || (r.base_heard ? `home heard ${r.base_heard.got} of ${r.base_heard.total}` : "no report from home"),
+          r.received == null ? "no echo" : `echo ${r.received} of ${r.total}`].join(" · ") : `${r.received} of ${r.total} packets · SF${r.sf} ${modeName(r.mode)}`));
       const rows = el("dl", "rows"), lost = r.lost_numbers;
       const add = (name, value) => { const d = el("div"); d.append(el("dt", "", name), el("dd", "", value)); rows.append(d); };
       const pair = (a, b, unit) => a == null ? "–" : `${a} / ${b} ${unit}`;
-      add("Position", r.latitude == null ? "not received" : `${r.latitude}, ${r.longitude}${r.position_from === "this transmission" ? "" : " (" + r.position_from + ")"}`);
+      if (mine(r)) {
+        const h = r.base_heard;
+        add("Home heard", h ? `${h.got} of ${h.total}, RSSI ${h.rssi_avg} / ${h.rssi_min} dBm, SNR ${h.snr} dB` : "no report");
+        add("Echo", r.received == null ? "not heard" : `${r.received} of ${r.total}, ${r.identical || 0} identical`);
+        add("Speed", r.speed_mph == null ? "–" : `${r.speed_mph} mph`);
+        add("GPS time (UTC)", r.gps_utc || "–");
+      }
+      add("Position", r.latitude == null ? (mine(r) ? "no GPS fix" : "not received") : `${r.latitude}, ${r.longitude}${["this transmission", "GPS"].includes(r.position_from) ? "" : " (" + r.position_from + ")"}`);
       add("Distance", r.distance_km == null ? "–" : `${r.distance_km} km, ${r.bearing}°`);
+      if (!mine(r) || r.received != null) {                  // the figures for what was heard here
       add("Lost", lost.length ? `${lost.length} (no. ${lost.slice(0, 12).join(", ")}${lost.length > 12 ? "…" : ""})` : "none");
       add("Damaged", `${r.broken}${r.repaired ? `, ${r.repaired} repaired` : ""}`);
       add("RSSI avg / worst", pair(r.rssi_avg, r.rssi_min, "dBm"));
       add("SNR avg / worst", pair(r.snr_avg, r.snr_min, "dB"));
       add("Noise floor", r.noise_dbm == null ? "not measured" : `${r.noise_dbm} dBm`);
-      add("Sent back", r.echo_sent == null ? "–" : `${r.echo_sent} packets`);
+      }
+      if (!mine(r)) add("Sent back", r.echo_sent == null ? "–" : `${r.echo_sent} packets`);
       box.append(head, rows);
       if (r.audio) {
         const audio = el("audio");

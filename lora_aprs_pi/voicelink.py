@@ -2,6 +2,7 @@
 report, and the slow data (who is talking, to whom, where, and how they heard us)."""
 
 K_CFG, K_VOICE, K_END, K_RESULT, K_BYE, K_HELLO = 1, 2, 3, 4, 5, 6
+K_POS = 7               # parrot mode: where the parrot is, sent ahead of an echo (the pager ignores it)
 SLOW_CYCLE = 10
 _ALPHABET = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/."
 

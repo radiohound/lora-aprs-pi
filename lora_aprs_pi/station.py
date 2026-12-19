@@ -373,6 +373,8 @@ class Station:
             if state == voicecall.IN_CALL:
                 sf, freq, mode = call_params.sf, call_params.mhz, call_params.mode
                 here = self._our_position()
+                if vc["record"] and self.gps_now()[1] is None:
+                    here = None                      # testing: never send a position we aren't at
                 extra = {"peer": self.calls.call.peer, "position": here and here[:2], "heard": self.calls.heard_them}
             self.talker = talk.Talker(call, mode, vc["device"], self._talk_number, sf=sf, freq_mhz=freq,
                                       gain=vc["mic_gain"], **extra)
@@ -429,6 +431,7 @@ class Station:
         power = min(vc["power_dbm"], settings["chip_dbm"])
         log.info("talking on %.3f MHz", talker.freq_mhz)
         talker.start()
+        sent = []
         try:
             while not self._stop.is_set():
                 try:
@@ -438,10 +441,12 @@ class Station:
                 if packet is None:
                     break
                 self.radio.transmit(packet, power, sf=talker.sf, freq_mhz=talker.freq_mhz)
+                sent.append(packet)
         finally:
             talker.release()
             self.talker = None
             self.calls.talked()
+            self.calls.sent_voice(sent, power + hardware.resolve(self.cfg["radio"])["pa_gain_db"])
 
     def _loop(self):
         while not self._stop.is_set():
@@ -693,6 +698,29 @@ class Station:
             if f["fresh"] and f.get("speed_kn") is not None:
                 return f["speed_kn"] * smartbeacon.MPH_PER_KNOT, f.get("course")
         return None, None
+
+    def gps_now(self):
+        """(position from GPS?, (lat, lon) or None, GPS date and time, mph) for a test record.
+        With "Use the GPS position" ticked and no fix there is no position: the fixed one in the
+        settings is somewhere else."""
+        with self.lock:
+            bc, gps = self.cfg["beacon"], self.gps
+            if not bc["use_gps"]:
+                here = self._our_position()
+                return False, here[:2] if here else None, None, None
+            f = gps.fix() if gps else None
+            if not f or not f["fresh"]:
+                return True, None, None, None
+            speed = self._motion()[0]
+            return True, (f["lat"], f["lon"]), f.get("utc"), None if speed is None else round(speed, 1)
+
+    def position_of(self, call):
+        """The last position heard from that call sign, or None."""
+        with self.lock:
+            for e in self.heard:
+                if e.get("dir") == "rx" and (e.get("source") or "").upper() == call and e.get("lat") is not None:
+                    return e["lat"], e["lon"]
+        return None
 
     def _smart_active(self, bc):
         return bc["enabled"] and bc["smart_beaconing"] and bc["use_gps"] and self.gps is not None

@@ -63,7 +63,7 @@ def serial_ports():
 
 def new_fix():
     return {"valid": False, "lat": None, "lon": None, "alt_m": None, "sats": 0, "time": 0,
-            "fix_type": None, "hdop": None, "in_view": {}, "speed_kn": None, "course": None}
+            "fix_type": None, "hdop": None, "in_view": {}, "speed_kn": None, "course": None, "utc": None}
 
 
 def parse(line, fix):
@@ -80,6 +80,7 @@ def parse(line, fix):
                 fix["lat"] = _coord(f[3], f[4], 2)
                 fix["lon"] = _coord(f[5], f[6], 3)
                 fix["time"] = time.time()
+                fix["utc"] = utc(f)
                 fix["speed_kn"] = float(f[7]) if len(f) > 7 and f[7] else None
                 fix["course"] = float(f[8]) if len(f) > 8 and f[8] else None
         elif kind == "GGA" and len(f) >= 10:
@@ -94,6 +95,17 @@ def parse(line, fix):
     except ValueError:
         return False
     return True
+
+
+def utc(f):
+    """"2026-12-19 22:32:10" from an RMC sentence's fields: the GPS clock, right without a network."""
+    try:
+        t, d = f[1], f[9]
+        if len(t) < 6 or len(d) != 6 or not (t[:6] + d).isdigit():
+            return None
+        return f"20{d[4:6]}-{d[2:4]}-{d[0:2]} {t[0:2]}:{t[2:4]}:{t[4:6]}"
+    except IndexError:
+        return None
 
 
 class Gps:
