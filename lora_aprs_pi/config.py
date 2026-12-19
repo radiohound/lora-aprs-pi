@@ -71,6 +71,10 @@ DEFAULTS = {
         "password": "lora-aprs",
         "topic": "lora-aprs",
     },
+    "ble": {
+        "enabled": False,             # Bluetooth LE TNC for a phone APRS app (needs the Pi's Bluetooth or a USB adapter)
+        "tx": "messages",             # what the phone may have sent on the air: off | messages | any (from our call sign)
+    },
     "gps": {
         "device": "",                 # e.g. /dev/ttyACM0 or /dev/serial0; empty = no GPS
         "baud": 9600,
@@ -400,6 +404,13 @@ def check(cfg):
         errs["mqtt.topic"] = "Letters, digits, - and _, such as lora-aprs"
     if mq["enabled"] and st["callsign"] == "N0CALL":
         errs["station.callsign"] = "Enter your callsign to use MQTT"
+
+    bl = cfg["ble"]
+    bl["enabled"] = bool(bl["enabled"])
+    if bl["tx"] not in ("off", "messages", "any"):
+        errs["ble.tx"] = "Choose what the phone may send"
+    if bl["enabled"] and st["callsign"] == "N0CALL":
+        errs["station.callsign"] = "Enter your callsign to use the Bluetooth TNC"
 
     gp["device"] = str(gp["device"]).strip()
     if gp["device"] and not gp["device"].startswith("/dev/"):

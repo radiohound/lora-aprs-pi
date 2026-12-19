@@ -21,7 +21,7 @@ step() { echo; echo "==> $*"; }
 
 step "Installing the packages it needs"
 apt-get update -qq
-apt-get install -y -qq python3 python3-spidev python3-lgpio gcc make iw dnsmasq-base >/dev/null
+apt-get install -y -qq python3 python3-spidev python3-lgpio python3-dbus python3-gi bluez gcc make iw dnsmasq-base >/dev/null
 
 step "Turning on SPI for the LoRa HAT"
 if command -v raspi-config >/dev/null; then
@@ -43,12 +43,15 @@ if [ "${CONCENTRATOR:-0}" = 1 ]; then
   fi
   BOOTCFG=/boot/firmware/config.txt
   [ -f "$BOOTCFG" ] || BOOTCFG=/boot/config.txt
-  # Pi 3 and 4: Bluetooth takes the good UART; give it to the GPS (then /dev/serial0 is ttyAMA0).
-  if ! grep -q '^dtoverlay=disable-bt' "$BOOTCFG"; then
-    echo 'dtoverlay=disable-bt' >> "$BOOTCFG"
-    systemctl disable --now hciuart >/dev/null 2>&1 || true
+  # Bluetooth stays on for the BLE TNC. On a Pi 3 or 4 it keeps the good UART and the GPS
+  # uses the mini UART (/dev/serial0 still points at the GPS, and 9600 baud is easy for it).
+  # Earlier installs turned Bluetooth off: undo that.
+  if grep -q '^dtoverlay=disable-bt' "$BOOTCFG"; then
+    sed -i '/^dtoverlay=disable-bt/d' "$BOOTCFG"
+    systemctl enable hciuart >/dev/null 2>&1 || true
     REBOOT=yes
   fi
+  rfkill unblock bluetooth 2>/dev/null || true
 fi
 
 step "Copying the program to $DEST"

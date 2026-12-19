@@ -9,7 +9,7 @@ import random
 import threading
 import time
 
-from . import aprs, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon
+from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon
 from .sx126x import airtime_s
 from .gps import Gps
 from .sx126x import RadioError
@@ -22,6 +22,11 @@ FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15
 STATUS_AFTER_BEACON_S = 15     # the first status message follows the first beacon by this much
 APRSIS_SOON_S = 20             # after a login or "Send beacon now": the position on APRS-IS this soon
+
+
+def _shown(latin1_text):
+    """A packet the digipeater holds as Latin-1, as the screen and logs show packets (UTF-8)."""
+    return latin1_text.encode("latin-1").decode("utf-8", "replace")
 
 
 class Station:
@@ -64,6 +69,13 @@ class Station:
         self.status_due = 0
         self.noise_due = 0
 
+        self.ble = None                      # Bluetooth LE TNC for a phone app, when ticked
+        self.ble_limit = ax25kiss.SendLimiter()
+        self.ble_refused = 0
+        self.ble_sent = 0
+        self.ble_last_refusal = None
+        self._ble_pending = None             # a packet from the phone waiting for the send limit: [text]
+
         self.on_wifi_settings = None       # set by the program to apply hotspot changes
         self._stop = threading.Event()
         self._thread = None
@@ -74,6 +86,7 @@ class Station:
         self._start_gps()
         self._start_igate()
         self._start_mqtt()
+        self._start_ble()
         self._thread = threading.Thread(target=self._loop, name="radio", daemon=True)
         self._thread.start()
 
@@ -87,6 +100,8 @@ class Station:
             self.aprsis.stop()
         if self.mqtt:
             self.mqtt.stop()
+        if self.ble:
+            self.ble.stop()
         self._close_radio()
         self.messenger.flush(force=True)
 
@@ -137,6 +152,77 @@ class Station:
             # the broker lets a station write only under its client id, so the client id is the callsign
             self.mqtt = mqtt.Mqtt(mq["server"], mq["port"], call, mq["username"], mq["password"], mq["topic"])
             self.status_due = time.monotonic() + 10
+
+    def _start_ble(self):
+        old = self.ble
+        with self.lock:
+            bl, call = dict(self.cfg["ble"]), self.cfg["station"]["callsign"]
+        self.ble = None
+        self._ble_pending = None
+        if old:
+            old.stop()
+        if bl["enabled"] and call != "N0CALL":
+            self.ble = ble_tnc.BleTnc(ble_tnc.adapter_name(self._ble_suffix()))
+            self.ble.start()
+
+    @staticmethod
+    def _ble_suffix():
+        """The last four hex digits of this Pi's WiFi/Bluetooth address, so two stations are told apart in the phone's list."""
+        try:
+            for dev in sorted(os.listdir("/sys/class/net")):
+                if dev != "lo":
+                    with open("/sys/class/net/%s/address" % dev) as f:
+                        return f.read().strip().replace(":", "")[-4:].upper()
+        except OSError:
+            pass
+        return "0000"
+
+    def _to_phone(self, tnc2):
+        """A packet we heard or sent, for the phone's app (bytes, TNC2)."""
+        ble = self.ble
+        if ble and tnc2:
+            try:
+                ble.forward(tnc2)
+            except Exception:
+                log.exception("could not hand a packet to the Bluetooth TNC")
+
+    def _ble_tick(self):
+        """One packet the phone wrote goes on the air, when the rules and the limit allow it. Plain text (type 01) frame."""
+        ble = self.ble
+        if not ble or self.radio is None:
+            return
+        pending = self._ble_pending
+        if pending is None:
+            text = ble.take()
+            if text is None:
+                return
+            with self.lock:
+                mode, call = self.cfg["ble"]["tx"], self.cfg["station"]["callsign"]
+            why = ax25kiss.phone_may_transmit(mode, call, text)
+            if why:
+                self.ble_refused += 1
+                self.ble_last_refusal = ax25kiss.REFUSALS[why]
+                log.info("phone packet refused (%s): %s", self.ble_last_refusal, _shown(text.decode("latin-1")))
+                return
+            pending = self._ble_pending = [text]
+        if not self.ble_limit.allow():
+            return
+        text = pending[0]
+        self._ble_pending = None
+        frame = frames.PLAIN + text
+        info = text.partition(b":")[2]
+        to = info[1:10].decode("latin-1").strip() if info.startswith(b":") and info[10:11] == b":" else ""
+        extra = self._radio_for(to) if to else {}     # a message goes out on the SF its addressee was last heard on
+        on_air = self.radio.transmit(frame, None, **extra)
+        self.ble_limit.note()
+        self.ble_sent += 1
+        if self.events:
+            self._feed("tx", self.events.tx(frame, **extra))
+        with self.lock:
+            self.counts["tx"] += 1
+        self._remember({"dir": "tx", "kind": "phone", "format": "standard", "bytes": len(frame), "text": _shown(text.decode("latin-1")),
+                        "error": None, "source": text.split(b">")[0].decode("latin-1"), "airtime_ms": round(on_air * 1000)})
+        log.info("TX for the phone, %d bytes: %s", len(frame), _shown(text.decode("latin-1")))
 
     def _feed(self, kind, event):
         if self.mqtt and event:
@@ -219,6 +305,7 @@ class Station:
                     self._status()
                 self._run_digi_jobs()
                 self._messages_tick()
+                self._ble_tick()
                 conn = self.aprsis
                 if conn and conn.logins != self._announced_logins:      # just logged in: position and status now, not later
                     self._announced_logins = conn.logins
@@ -271,6 +358,7 @@ class Station:
                     self._add_distance(entry)
                     self._own_repeat(entry)
                     self.messenger.on_rx(pkt, rssi, snr)
+                self._to_phone(got["text"])
                 self._gate(entry, got["text"])
                 self._maybe_repeat(entry, got["text"], heard)
         with self.lock:
@@ -491,6 +579,7 @@ class Station:
         self.last_beacon = {"time": time.time(), "bytes": len(frame),
                             "airtime_ms": round(on_air * 1000), "text": tnc2.decode()}
         self.beacon_note = None
+        self._to_phone(tnc2)
         self.smart.sent(time.time(), course)
         with self.lock:
             self.counts["tx"] += 1
@@ -644,6 +733,8 @@ class Station:
             self._start_mqtt()
         elif new["radio"] != old["radio"] and self.events:
             self.events.radio = dict(new["radio"])      # the same connection, with the new radio details
+        if new["ble"] != old["ble"] or new["station"]["callsign"] != old["station"]["callsign"]:
+            self._start_ble()
         if new["wifi"] != old["wifi"] and self.on_wifi_settings:
             # in the background: restarting the hotspot would otherwise cut off this reply
             threading.Timer(2.0, self.on_wifi_settings, args=(dict(new["wifi"]),)).start()
@@ -679,6 +770,13 @@ class Station:
             return None
         avg = 10 * math.log10(sum(10 ** (s / 10) for s in samples) / len(samples))
         return {"avg_dbm": round(avg, 1), "min_dbm": min(samples), "max_dbm": max(samples), "samples": len(samples)}
+
+    def _ble_status(self, cfg):
+        ble = self.ble
+        if not ble:
+            return {"enabled": cfg["ble"]["enabled"], "state": "off" if not cfg["ble"]["enabled"] else "needs a callsign"}
+        return dict(ble.status(), enabled=True, tx=cfg["ble"]["tx"], sent=self.ble_sent, refused=self.ble_refused,
+                    last_refusal=self.ble_last_refusal)
 
     def status(self):
         # the messenger's lock is taken before ours here, never inside it: its overview() asks us about heard stations while holding its own
@@ -721,6 +819,7 @@ class Station:
                 "igate": dict(self.aprsis.status(), enabled=True) if self.aprsis else {
                     "enabled": cfg["igate"]["enabled"],
                     "state": "off" if not cfg["igate"]["enabled"] else "needs a callsign"},
+                "ble": self._ble_status(cfg),
                 "mqtt": dict(self.mqtt.status(), enabled=True) if self.mqtt else {
                     "enabled": cfg["mqtt"]["enabled"],
                     "state": "off" if not cfg["mqtt"]["enabled"] else "needs a callsign"},

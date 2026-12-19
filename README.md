@@ -226,6 +226,21 @@ Gating to APRS-IS is for licensed amateurs.
   (at least every 10 minutes apart), without using any air time, whether or not
   the radio beacon is on.
 
+## Bluetooth LE TNC (phone APRS app)
+
+Settings → **Bluetooth LE TNC**. The station then acts as a **KISS over Bluetooth LE** TNC (the standard in
+[hessu/aprs-specs, BLE-KISS-API.md](https://github.com/hessu/aprs-specs)), the same as the
+[LoRa APRS pager](https://github.com/radiohound/lora-aprs-pager) does. A phone app that speaks it (aprs.fi, PocketPacket, RadioMail) sees every packet
+this station hears or beacons, and can have its own messages sent through it. The Pi is the modem; the phone does the map, the messages and the APRS-IS link.
+It is Bluetooth **LE**, not classic Bluetooth: choose "Bluetooth LE" or "BLE TNC" in the app, and the device **LoRa APRS Pi XXXX** (the last four digits of the Pi's address).
+
+- **Hardware:** the Pi's own Bluetooth (Pi 3, 4, 5, Zero W and Zero 2 W have it; a Pi 2 or a Compute Module 3, such as the Nebra Gen 1, does not) or any USB Bluetooth 4.0+ adapter. BlueZ runs it; `install.sh` installs `bluez`, `python3-dbus` and `python3-gi`.
+- **Pairing:** the first time, the phone asks for a 6 digit **passkey**; it is shown on the Status tab (and in the journal) for a minute. A phone that has not paired with the passkey cannot write anything (BlueZ enforces this on the characteristic).
+- **What the phone may send** (setting): messages from your callsign (the default), any packet from your callsign, or nothing. Whatever the setting, a packet goes on the air only if it has **your callsign** (any SSID) as its source, is not a third-party packet, has no internet path (`TCPIP`, `qA…`, `IGATE`), and fits one LoRa frame. This version does not check that the channel is free first. At most 8 a minute. A refused packet is counted on the Status tab with the reason. It goes out as a standard (type 01) frame; it is not repeated by this station's digipeater or gated by its iGate.
+- **Whose callsign:** a message written in the app goes out under the **app's** callsign, not the station's. Giving the app its own SSID keeps replies for the phone apart from replies for the station.
+- **aprs.fi on iPhone:** sending messages in that app is a paid in-app feature; receiving needs nothing. Its "Transmit using" switch must be on TNC, and the app must be open to transmit. Its position beacons (tocall APFII0, path WIDE1-1,WIDE2-1) are refused with the default setting.
+- **Status:** tried on a Raspberry Pi 4 with a RAK2287 and aprs.fi on an iPhone: pairing, heard packets to the phone, messages both ways and reconnecting after a reboot worked. The not-paired notice on the Status tab has not yet been run on a Pi. Other Pis, apps and Android are untested.
+
 ## MQTT (the LoRa APRS map)
 
 Settings → **MQTT** sends what this station hears to the
@@ -303,8 +318,8 @@ instead of an SX1262 HAT. It decodes **all spreading factors, SF5 to SF12, at th
 same time** (so far tried with SF7 and SF12), and the digipeater repeats each
 packet on the SF it was heard on. It transmits one packet at a time.
 
-Install with the concentrator part turned on (this also turns Bluetooth off, to
-free the serial port for the HAT's GPS). On the Pi:
+Install with the concentrator part turned on (this also sets up the serial port for
+the HAT's GPS; Bluetooth stays on). On the Pi:
 
 ```bash
 sudo apt update && sudo apt install -y git
@@ -376,6 +391,7 @@ make run        # a pretend radio at http://localhost:8080
 | `docs/concentrator.md` | The RAK2287 concentrator: setup, limits, test results and ideas |
 | `lora_aprs_pi/hardware.py` | Board pin profiles and the power limits |
 | `lora_aprs_pi/frames.py` | LoRa APRS frames |
+| `lora_aprs_pi/ble_tnc.py`, `ax25kiss.py` | Bluetooth LE TNC for a phone app: the BlueZ GATT service and pairing, and the AX.25 / KISS conversion with the rules for what a phone may send |
 | `lora_aprs_pi/aprs.py` | Building beacons, reading received packets |
 | `lora_aprs_pi/messages.py` | APRS messages: conversations, acks, retries, group text, bulletins, delete and undo |
 | `lora_aprs_pi/emoticons.py` | ASCII emoticons the page draws as icons |

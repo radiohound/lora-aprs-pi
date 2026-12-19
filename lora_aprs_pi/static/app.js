@@ -150,6 +150,18 @@ function renderStatus(s) {
   $("#s-mqtt").textContent = mq.state === "connected"
     ? `Connected to ${mq.server}, ${mq.sent} messages sent` : (mqText[mq.state] || mq.state);
   $("#s-mqtt").className = mq.state === "connected" ? "good" : mq.state === "error" ? "bad" : "";
+  const bl = s.ble;
+  const blText = { off: "Off", "needs a callsign": "Set your callsign to start Bluetooth", starting: "Starting…",
+                   advertising: "Waiting for a phone", connected: "Phone connected", listening: "Phone connected and listening",
+                   unavailable: `Not available: ${bl.error}` };
+  let blLine = blText[bl.state] || bl.state;
+  if (bl.passkey) blLine = `Type this passkey on the phone: ${bl.passkey}`;
+  else if (bl.enabled && bl.name && ["advertising", "connected", "listening"].includes(bl.state)) blLine += ` (${bl.name}; ${bl.sent} sent, ${bl.refused} refused)`;
+  if (bl.unpaired) blLine = bl.passkey
+    ? `Not paired yet. Type this passkey on the phone: ${bl.passkey}`
+    : "Phone connected but not paired: it can receive, but nothing it sends gets through. Disconnect in the app, connect again and type the passkey shown here.";
+  $("#s-ble").textContent = blLine;
+  $("#s-ble").className = bl.unpaired && !bl.passkey ? "bad" : bl.passkey || bl.state === "listening" ? "good" : bl.state === "unavailable" ? "bad" : "";
   if (!s.network) {
     $("#s-net").textContent = s.simulate ? "Not managed in simulate mode" : "Not managed by this program";
   } else {

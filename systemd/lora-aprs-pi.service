@@ -1,6 +1,6 @@
 [Unit]
 Description=LoRa APRS Pi station
-After=network.target NetworkManager.service
+After=network.target NetworkManager.service bluetooth.service
 Wants=NetworkManager.service
 
 [Service]

@@ -51,10 +51,10 @@ sudo reboot
 If you already have the `lora-aprs-pi` folder from an earlier `git clone`, run
 `git pull` inside it instead of cloning again, then the last two lines.
 
-For the HAT's GPS, the installer also turns off the serial login console, turns
-the serial port on and, with `dtoverlay=disable-bt`, **turns Bluetooth off** so
-the GPS gets the Pi's better serial port. `uninstall.sh` does not undo these
-changes.
+For the HAT's GPS, the installer also turns off the serial login console and turns
+the serial port on. Bluetooth stays on (the BLE TNC needs it), so on a Pi 3 or 4 the
+GPS uses the Pi's mini UART; an earlier `dtoverlay=disable-bt` line is removed.
+`uninstall.sh` does not undo these changes.
 
 **Updates:** a plain `sudo ./install.sh` also rebuilds the concentrator program.
 If the build fails, the installer stops and shows why; the full output is in

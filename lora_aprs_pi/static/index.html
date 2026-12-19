@@ -30,6 +30,7 @@
       <div><dt>GPS</dt><dd id="s-gps">–</dd></div>
       <div><dt>APRS-IS</dt><dd id="s-igate">–</dd></div>
       <div><dt>MQTT</dt><dd id="s-mqtt">–</dd></div>
+      <div><dt>Bluetooth TNC</dt><dd id="s-ble">–</dd></div>
       <div><dt>Digipeater</dt><dd id="s-digi">–</dd></div>
       <div><dt>Packets</dt><dd id="s-counts">–</dd></div>
       <div><dt>Network</dt><dd id="s-net">–</dd></div>
@@ -272,6 +273,21 @@
         </label>
         <p class="hint" id="passcode-hint"></p>
         </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Bluetooth LE TNC (phone APRS app)</legend>
+        <label class="check"><input type="checkbox" name="ble.enabled"> Let a phone APRS app use this station as its TNC over Bluetooth LE</label>
+        <p class="hint">An app such as aprs.fi, PocketPacket or RadioMail then sees every packet this station hears, and can have its messages sent through it.
+          Choose "Bluetooth LE" or "BLE TNC" in the app and pick <b>LoRa APRS Pi</b> (with four digits) in its list. The first time, the phone asks for a
+          passkey, which is shown here on the Status tab. Needs the Pi's Bluetooth or a USB Bluetooth 4.0+ adapter.</p>
+        <label>The phone may send
+          <select name="ble.tx">
+            <option value="messages">Messages from my callsign (recommended)</option>
+            <option value="any">Any packet from my callsign</option>
+            <option value="off">Nothing (the phone only listens)</option>
+          </select>
+        </label>
       </fieldset>
 
       <fieldset>
