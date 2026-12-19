@@ -15,6 +15,7 @@ from .sx126x import airtime_s
 
 DELIVERY_S, ANSWER_S, RING_S, ACCEPT_S, CONNECT_S, INACTIVE_S, FIRST_HEARD_S = 30, 28, 20, 14, 12, 60, 30
 MAX_AUTO_PER_HOUR = 6
+MAX_PARROT_PER_HOUR = 120      # parrot mode: a test drive calls often
 
 IDLE, CALLING, RINGING, ACCEPTING, CONNECTING, IN_CALL = "idle", "calling", "ringing", "accepting", "connecting", "incall"
 
@@ -86,6 +87,7 @@ class Call:
         self.me, self.clock = me, clock
         self.enabled = False
         self.auto_accept = False        # only for our own call sign (any SSID)
+        self.parrot = None              # parrot mode: the call signs (no SSID) answered; nobody else is
         self.state, self.peer, self.params = IDLE, "", Params()
         self.reason = ""                # why the last call ended
         self.since = self.last_active = 0.0
@@ -233,7 +235,13 @@ class Call:
 
     def _incoming(self):
         self.since, self.reason = self.clock(), ""
-        if self._auto_ok():
+        if self.parrot is not None:                 # nobody is there to ring
+            if self._parrot_ok():
+                self._accept()
+            else:
+                self._send(self.peer, "VOICE NO", "decline")
+                self._finish("Declined")
+        elif self._auto_ok():
             self._accept()
         else:
             self.state = RINGING
@@ -242,9 +250,15 @@ class Call:
     def _auto_ok(self):
         if not self.auto_accept or base_call(self.peer) != base_call(self.me):
             return False
+        return self._under(MAX_AUTO_PER_HOUR)
+
+    def _parrot_ok(self):
+        return base_call(self.peer) in self.parrot and self._under(MAX_PARROT_PER_HOUR)
+
+    def _under(self, limit):
         now = self.clock()
         self._auto_at = [t for t in self._auto_at if now - t < 3600]
-        if len(self._auto_at) >= MAX_AUTO_PER_HOUR:
+        if len(self._auto_at) >= limit:
             return False
         self._auto_at.append(now)
         return True

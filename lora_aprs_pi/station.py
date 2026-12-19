@@ -10,7 +10,7 @@ import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon, talk, voice, voicecall
+from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, parrot, smartbeacon, talk, voice, voicecall
 from . import callctl
 from .sx126x import airtime_s
 from .gps import Gps
@@ -67,6 +67,8 @@ class Station:
         state_dir = os.path.dirname(os.path.abspath(cfg_path))
         self.messenger = messages.Messenger(os.path.join(state_dir, "messages.json"), self._my_call, self._heard_info)
         self.calls = callctl.CallControl(self)
+        self.recordings = parrot.Store(os.path.join(state_dir, "recordings"))
+        self.calls.store = self.recordings
         self.messenger.control_hook = self.calls.on_control
         self.radio_channels = []             # what the radio was last told to listen on
         self.listen_until = 0.0              # the page is on the talk screen (one-radio boards)
@@ -120,6 +122,9 @@ class Station:
             self.voice.stop()
         self._close_radio()
         self.messenger.flush(force=True)
+
+    def stopping(self):
+        return self._stop.is_set()
 
     def _my_call(self):
         return self.cfg["station"]["callsign"]
@@ -252,6 +257,8 @@ class Station:
             dbm = self.radio.rssi_now()             # None while a packet is arriving
             if dbm is not None and -160 <= dbm < 0:
                 self.noise.append(dbm)
+                if getattr(self.radio, "parked", None):
+                    self.calls.noise(dbm)
                 if events:
                     events.noise(dbm)
         if events and now >= self.status_due:
@@ -396,7 +403,11 @@ class Station:
                     if len(stations) == 6:
                         break
         del vc["device"]
-        out = {"enabled": vc["play"], "one_radio": self.one_radio(), "freq_mhz": vc["freq_mhz"], "sf": vc["sf"], "mode": vc["mode"], "settings": vc,
+        with self.lock:
+            prof = config.radio_settings(self.cfg)[0]
+            chip = config.radio_settings(self.cfg)[1]["chip_dbm"]
+        out = {"power": {"gain": prof["pa_gain_db"], "max_chip": chip},     # to show antenna power
+               "enabled": vc["play"], "one_radio": self.one_radio(), "freq_mhz": vc["freq_mhz"], "sf": vc["sf"], "mode": vc["mode"], "settings": vc,
                "stations": stations, "call": self.calls.status(here[:2] if here else None)}
         t, v = self.talker, self.voice
         if not out["enabled"]:
@@ -519,6 +530,11 @@ class Station:
             if abs(on - freq) < 0.02 and self.voice.packet(speech, raw is not None):
                 self.calls.voice_rx(speech, rssi, snr, raw is not None)
                 return                              # speech, not APRS: not listed, gated or repeated
+        if raw is None:
+            parked = getattr(self.radio, "parked", None)
+            call = self.calls.params()
+            if call and (parked or (heard and abs(heard["freq_mhz"] - call.mhz) < 0.02)):
+                self.calls.broken(rssi, snr)
         entry = {"dir": "rx", "rssi": rssi, "snr": snr}
         if heard:
             entry.update(sf=heard["sf"], bw_khz=heard["bw_khz"], freq_mhz=round(heard["freq_mhz"], 4))

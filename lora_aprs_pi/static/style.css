@@ -368,3 +368,8 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
 #v-settings select { width: auto; min-width: 8rem; }
 .v-st button, .v-row button { width: auto; flex: none; margin: 0; }
 .v-row input { width: auto; }
+
+.v-rec { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); margin-top: 8px; padding: 10px 12px; }
+.v-rec summary small { display: block; color: var(--muted); }
+.v-rec audio { width: 100%; margin-top: 10px; }
+.v-rec a, .v-link { display: block; text-align: center; margin-top: 10px; color: var(--listen); font-weight: 600; }

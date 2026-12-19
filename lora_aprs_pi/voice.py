@@ -134,6 +134,7 @@ class Player:
         self.device, self.codec, self.speaker, self.table = device, codec, speaker, table
         self.who = None                 # the call sign from the transmission being heard
         self.heard_at = 0.0
+        self.muted = False              # parrot mode: note who is talking, play nothing
         self.ec = None                  # the 2400 EC transmission: [receiver, codec, speaker, next block]
         self.queue = queue.Queue(maxsize=400)
         self.thread = threading.Thread(target=self._run, name="voice", daemon=True)
@@ -148,6 +149,8 @@ class Player:
             return False
         if ec or raw[0] >> 4 in (K_CFG, K_VOICE):       # hello, goodbye and reports are not somebody talking
             self.heard_at = time.monotonic()
+        if self.muted:
+            return True
         try:
             self.queue.put_nowait((bytes(raw), ec, crc_good))
         except queue.Full:

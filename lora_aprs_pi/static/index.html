@@ -71,6 +71,11 @@
       <p id="v-save-msg" class="hint"></p>
       <button class="primary v-wide">Save</button>
     </form>
+    <div id="v-recordings" data-in="home" hidden>
+      <h2>Test recordings</h2>
+      <div id="v-rec-list"></div>
+      <a class="v-wide v-link" href="/api/voice/recordings.csv">Download all as a spreadsheet (CSV)</a>
+    </div>
     <button id="v-decline" class="v-red v-wide" type="button" data-in="ringing">Decline</button>
     <button id="v-end" class="v-red v-wide" type="button" data-in="calling incall">End call</button>
     <button id="v-back" class="quiet v-wide" type="button" data-in="talk settings">Back</button>
@@ -326,6 +331,13 @@
         <legend>Voice</legend>
         <label class="check"><input type="checkbox" name="voice.play"> Voice over LoRa (experimental)</label>
         <p class="hint">Adds a <b>Voice</b> tab to talk with a pager or T-Deck through a USB headset plugged into the Pi. It is not encrypted. With a single-radio HAT, APRS pauses during a call.</p>
+        <label class="check"><input type="checkbox" name="voice.parrot"> Parrot mode (for testing range alone)</label>
+        <p class="hint">Answers calls by itself, records them and sends each transmission back. Needs Voice over LoRa ticked. No headset needed.</p>
+        <div id="parrot-fields">
+          <label>Answer only these call signs<input name="voice.parrot_calls" autocapitalize="characters" autocomplete="off" placeholder="Empty: your own, any number"></label>
+          <label>Send it back after<select name="voice.parrot_delay_s"><option value="2">2 seconds</option><option value="4">4 seconds</option><option value="8">8 seconds</option><option value="15">15 seconds</option></select></label>
+          <label>Voice power<select name="voice.power_dbm" id="parrot-power"><option value="2">2 dBm</option><option value="5">5 dBm</option><option value="10">10 dBm</option><option value="14">14 dBm</option><option value="17">17 dBm</option><option value="20">20 dBm</option><option value="22">22 dBm</option></select></label>
+        </div>
       </fieldset>
 
       <fieldset>

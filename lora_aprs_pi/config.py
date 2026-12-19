@@ -73,6 +73,9 @@ DEFAULTS = {
     },
     "voice": {                        # LoRa Voice (a headset on the Pi), set on the page's Voice tab
         "play": False,
+        "parrot": False,              # answer by itself, record, and send each transmission back
+        "parrot_calls": "",           # who it answers, without SSIDs; empty = our own callsign
+        "parrot_delay_s": 4,
         "freq_mhz": 433.200,          # the voice channel; the concentrator listens there while voice is on
         "device": "auto",             # the first USB sound card, or an ALSA name such as plughw:CARD=III
         "mode": "2400ec",             # what we send: 3200 | 2400 | 2400ec | 1600
@@ -444,15 +447,18 @@ def check(cfg):
 
 
 def _check_voice(vc, errs):
-    for key in ("play", "ring", "auto_answer"):
+    for key in ("play", "ring", "auto_answer", "parrot"):
         vc[key] = bool(vc[key])
+    vc["parrot_calls"] = " ".join(str(vc["parrot_calls"] or "").upper().replace(",", " ").split())
+    if any(not (3 <= len(c.split("-")[0]) <= 6 and c.split("-")[0].isalnum()) for c in vc["parrot_calls"].split()):
+        errs["voice.parrot_calls"] = "Call signs, separated by spaces, or empty for your own"
     try:
         vc["freq_mhz"] = round(float(vc["freq_mhz"]), 3)
         if not 420.0 <= vc["freq_mhz"] <= 450.0:
             raise ValueError
     except (TypeError, ValueError):
         errs["voice.freq_mhz"] = "Choose a voice channel"
-    for key, lo, hi in (("sf", 5, 8), ("power_dbm", -9, 22), ("volume", 0, 100)):
+    for key, lo, hi in (("sf", 5, 8), ("power_dbm", -9, 22), ("volume", 0, 100), ("parrot_delay_s", 2, 20)):
         try:
             vc[key] = int(vc[key])
             if not lo <= vc[key] <= hi:

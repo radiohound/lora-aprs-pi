@@ -68,10 +68,72 @@
     stationList();
   }
 
+  // the settings file holds the radio chip's power; show what reaches the antenna
+  function powerLabels() {
+    if (!data.power) return;
+    for (const select of [form.elements.power_dbm, $("#parrot-power")]) {
+      const at = (o) => Math.min(Number(o.value), data.power.max_chip) + data.power.gain;
+      const seen = new Set([...select.selectedOptions].map(at));
+      for (const o of select.options) {
+        o.textContent = `${at(o)} dBm at the antenna`;
+        o.hidden = !o.selected && seen.has(at(o));          // the radio's power setting caps the higher ones
+        seen.add(at(o));
+      }
+    }
+  }
+
+  let shown = "", asked = 0;
+
+  async function recordings() {
+    if (!data.settings.parrot) { $("#v-recordings").hidden = true; return; }
+    $("#v-recordings").hidden = view() !== "home";
+    if (Date.now() - asked < 5000) return;
+    asked = Date.now();
+    const list = (await api("/api/voice/recordings")).recordings;
+    const key = JSON.stringify(list.map((r) => [r.name, r.echo_sent, r.audio]));
+    if (key === shown) return;                 // not rebuilt while one is playing
+    const first = !shown;                      // the newest starts opened
+    shown = key;
+    const open = new Set([...$("#v-rec-list").querySelectorAll("details[open]")].map((d) => d.dataset.name));
+    $("#v-rec-list").replaceChildren(...list.map((r, i) => {
+      const box = el("details", "v-rec"), head = el("summary");
+      box.dataset.name = r.name;
+      box.open = open.has(r.name) || (first && i === 0);
+      head.append(el("b", "", [r.call, new Date(r.time * 1000).toLocaleTimeString(), r.distance_km == null ? null : `${r.distance_km} km`].filter((x) => x != null).join(" · ")),
+        el("small", "", `${r.received} of ${r.total} packets · SF${r.sf} ${modeName(r.mode)}`));
+      const rows = el("dl", "rows"), lost = r.lost_numbers;
+      const add = (name, value) => { const d = el("div"); d.append(el("dt", "", name), el("dd", "", value)); rows.append(d); };
+      const pair = (a, b, unit) => a == null ? "–" : `${a} / ${b} ${unit}`;
+      add("Position", r.latitude == null ? "not received" : `${r.latitude}, ${r.longitude}${r.position_from === "this transmission" ? "" : " (" + r.position_from + ")"}`);
+      add("Distance", r.distance_km == null ? "–" : `${r.distance_km} km, ${r.bearing}°`);
+      add("Lost", lost.length ? `${lost.length} (no. ${lost.slice(0, 12).join(", ")}${lost.length > 12 ? "…" : ""})` : "none");
+      add("Damaged", `${r.broken}${r.repaired ? `, ${r.repaired} repaired` : ""}`);
+      add("RSSI avg / worst", pair(r.rssi_avg, r.rssi_min, "dBm"));
+      add("SNR avg / worst", pair(r.snr_avg, r.snr_min, "dB"));
+      add("Noise floor", r.noise_dbm == null ? "not measured" : `${r.noise_dbm} dBm`);
+      add("Sent back", r.echo_sent == null ? "–" : `${r.echo_sent} packets`);
+      box.append(head, rows);
+      if (r.audio) {
+        const audio = el("audio");
+        audio.controls = true;
+        audio.preload = "none";
+        audio.src = `/api/voice/recordings/${r.name}.wav`;
+        box.append(audio);
+      }
+      const link = el("a", "", "Download the packet log");
+      link.href = `/api/voice/recordings/${r.name}.json`;
+      box.append(link);
+      return box;
+    }));
+    if (!list.length) $("#v-rec-list").append(el("p", "hint", "Nothing recorded yet."));
+  }
+
   async function poll() {
     try { data = await api("/api/voice"); } catch (e) { button.disabled = !held; return; }
     if (data.call.state === "ringing" && $("#tab-voice").hidden) window.show("voice");     // someone is calling
     if (!$("#tab-voice").hidden) show();
+    powerLabels();
+    if (!$("#tab-voice").hidden) recordings().catch(() => {});
     if (!$("#tab-voice").hidden && data.one_radio && data.enabled && view() === "talk") {
       api("/api/voice/listen", {}).catch(() => {});        // keep the radio on the voice channel
     }

@@ -12,7 +12,7 @@ import random
 import threading
 import time
 
-from . import aprs, voice, voicecall, voicefec, voicelink
+from . import aprs, parrot, voice, voicecall, voicefec, voicelink
 
 log = logging.getLogger("call")
 
@@ -60,6 +60,11 @@ class CallControl:
         self.hello_due = False
         self.next_hello = self.next_bye = self.report_at = 0.0
         self.report_due = None
+        self.sleep = time.sleep
+        self.crc_good = True
+        self.store = None               # parrot.Store, set by the station
+        self.parrot = False
+        self.parrot_delay = 4
         self._clear()
 
     def _clear(self):
@@ -68,6 +73,9 @@ class CallControl:
         self.answered = 0
         self.said_hello = 0.0
         self.peer_position = self.heard_us = None
+        self.echo = None                # parrot: the transmission waiting to be sent back
+        self.noise_dbm = []             # parrot: idle readings on the voice channel during this call
+        self.bad = []                   # parrot: damaged packets before we knew of a transmission
 
     # ---- the web page ----
     def configure(self):
@@ -78,6 +86,10 @@ class CallControl:
             self.call.me = me
             self.call.enabled = vc["play"] and me != "N0CALL"
             self.call.auto_accept = vc["auto_answer"]
+            self.parrot, self.parrot_delay = vc["parrot"] and vc["play"], vc["parrot_delay_s"]
+            self.call.parrot = parrot.base_calls(vc["parrot_calls"], me) if self.parrot else None
+        if self.st.voice:
+            self.st.voice.muted = self.parrot          # nobody is listening there
         return vc
 
     def start(self, to):
@@ -151,9 +163,26 @@ class CallControl:
         p = self.call.params
         self.st.radio.transmit(payload, chip, sf=p.sf, freq_mhz=p.mhz)
 
+    def broken(self, rssi, snr):
+        """A packet on the voice channel too damaged to use."""
+        with self.lock:
+            if not self.parrot or self.call.state != voicecall.IN_CALL:
+                return
+            item = (None, time.time(), rssi, snr, False, b"")
+            if self.rx:
+                self.rx["heard"].append(item)
+            else:
+                self.bad.append((self.clock(), item))
+
+    def noise(self, dbm):
+        with self.lock:
+            if self.parrot and self.call.state == voicecall.IN_CALL:
+                self.noise_dbm = (self.noise_dbm + [dbm])[-300:]
+
     def voice_rx(self, raw, rssi, snr, crc_good):
         """A packet on the voice channel while we are in a call."""
         with self.lock:
+            self.crc_good = crc_good
             c = self.call
             if c.state != voicecall.IN_CALL:
                 return
@@ -179,16 +208,22 @@ class CallControl:
             elif kind == voicelink.K_CFG and len(raw) >= 6:
                 if raw[6:].decode("ascii", "replace").upper() == c.peer:
                     c.voice_heard()
-                    self.rx = self._new_rx(raw[5], raw[4])
-                    self.report = None
-            elif kind == voicelink.K_VOICE and crc_good:
-                self._speech(raw, ec, rssi, snr)
+                    if not (self.rx and not self.rx["seqs"]):
+                        self.rx = self._new_rx(raw[5], raw[4])
+                    self.report, self.echo = None, None
+            elif kind == voicelink.K_VOICE and (crc_good or (self.parrot and ec and ec["avg_dist"] <= 2.0 and ec["header_fixed"] <= 2)):
+                self._speech(raw, ec, rssi, snr)                # parrot: keeps a damaged packet 2400 EC can repair
+            elif kind == voicelink.K_VOICE and self.parrot:
+                self.broken(rssi, snr)
             elif kind == voicelink.K_END and self.rx and len(raw) >= 5:
                 self._finish_rx(raw[3] | raw[4] << 8)
 
     def _new_rx(self, mode, flags=0x40):
+        now = self.clock()
+        bad, self.bad = [b for t, b in self.bad if now - t < SILENCE_S], []
         return {"mode": mode, "slow": bool(flags & 0x40), "backup": bool(flags & 0x80), "seqs": {},
-                "data": voicelink.SlowData(), "last": self.clock()}
+                "data": voicelink.SlowData(), "last": now, "began": time.time(),
+                "packets": {}, "heard": bad}             # heard: parrot.figures()'s list
 
     def _speech(self, raw, ec, rssi, snr):
         mode = 4 if ec else raw[0] & 15
@@ -211,6 +246,11 @@ class CallControl:
         if data.talker and data.talker != self.call.peer:
             return                                          # somebody else on the channel
         rx["seqs"][seq] = (rssi, snr)
+        if self.parrot:
+            good = self.crc_good
+            rx["heard"].append((seq, time.time(), rssi, snr, good, bytes(raw)))
+            if good or seq not in rx["packets"]:
+                rx["packets"][seq] = bytes(raw)
         self.heard_them = (rssi, snr)
         self.peer_position = data.position or self.peer_position
         self.heard_us = data.heard_us or self.heard_us
@@ -219,14 +259,77 @@ class CallControl:
     def _finish_rx(self, total):
         rx, self.rx = self.rx, None
         seqs = rx["seqs"]
+        total = max(total, max(seqs) + 1 if seqs else 0)
+        if self.parrot and total:
+            self._record(rx, total)
         if not seqs:
             return
-        total = max(total, max(seqs) + 1)
         rssi = [v[0] for v in seqs.values()]
         snr = [v[1] for v in seqs.values()]
         self.report_due = voicelink.pack_result(rx["mode"], seqs, total, sum(rssi) / len(rssi), min(rssi),
                                                 sum(snr) / len(snr), self.call.me)
         self.report_at = self.clock() + 0.08
+
+    # ---- parrot mode ----
+    def _record(self, rx, total):
+        p, packets = self.call.params, rx["packets"]
+        with self.st.lock:
+            here = self.st._our_position()
+        name = self.store.new_name(self.call.peer, rx["began"])
+        pos, source = rx["data"].position, "this transmission"
+        if pos is None:
+            pos, source = self.peer_position, "earlier in the call"
+        noise = sorted(self.noise_dbm)
+        repaired = {h[0] for h in rx["heard"] if h[0] is not None and not h[4]}
+        rec = {"name": name, "time_utc": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(rx["began"])), "time": rx["began"],
+               "call": self.call.peer, "station": self.call.me, "freq_mhz": p.mhz, "sf": p.sf,
+               "mode": voicecall.RATE_MODE[2401] if rx["mode"] == 4 else {0: "3200", 1: "2400", 3: "1600"}.get(rx["mode"], str(rx["mode"])),
+               "total": total, "received": len(packets), "lost_numbers": [i for i in range(total) if i not in packets],
+               "broken": sum(1 for h in rx["heard"] if not h[4]), "repaired": len(repaired),
+               "noise_dbm": noise[len(noise) // 2] if noise else None,
+               "base_position": list(here[:2]) if here else None, "echo_sent": None, **parrot.figures(rx["heard"])}
+        if pos:
+            rec.update(latitude=round(pos[0], 5), longitude=round(pos[1], 5), position_from=source)
+            if here:
+                rec["distance_km"] = round(aprs.distance_km(here[0], here[1], *pos), 2)
+                rec["bearing"] = round(aprs.bearing_deg(here[0], here[1], *pos))
+        rec["packets"] = [{"seq": h[0], "time": round(h[1], 3), "rssi": h[2], "snr": h[3], "crc_good": h[4], "hex": h[5].hex()}
+                          for h in rx["heard"]]
+        saved = self.store.save(rec)
+        if saved and packets:
+            self.store.save_audio(name, rx["mode"], dict(packets), total)
+        log.info("recorded %s: %d of %d packets", self.call.peer, len(packets), total)
+        if packets:
+            self.echo = {"at": self.clock() + self.parrot_delay, "mode": rx["mode"], "backup": rx["backup"],
+                         "packets": packets, "total": total, "rec": rec if saved else None}
+
+    def _send_echo(self):
+        """The packets as they were heard, at the pace they came, lost ones left as gaps. The CFG
+        packet (sent twice: without it the echo is taken for somebody else's) doesn't announce
+        slow data, whose bytes still name the caller."""
+        e, self.echo = self.echo, None
+        me = self.call.me.encode("ascii", "replace")[:9]
+        mode, period, total = e["mode"], parrot.period_s(e["mode"]), e["total"]
+        cfg = bytes([voicelink.K_CFG << 4 | mode, 0, 0, self.call.params.sf, 0x80 if e["backup"] else 0, mode]) + me
+        for _ in range(2):
+            self._transmit(cfg)
+        start, sent = self.clock(), 0
+        for seq in range(total):
+            if self.call.state != voicecall.IN_CALL or self.st.stopping() or self.st.radio_dirty:
+                return
+            wait = start + seq * period - self.clock()
+            if wait > 0:
+                self.sleep(min(wait, period))
+            if seq in e["packets"]:
+                self._transmit(e["packets"][seq])
+                sent += 1
+        self._transmit(bytes([voice.K_END << 4 | mode, 0, 0, total & 255, total >> 8]) + me)
+        with self.lock:
+            self.call.talked()
+        if e["rec"]:
+            e["rec"]["echo_sent"] = sent
+            self.store.save(e["rec"])
+        log.info("sent back %d of %d packets", sent, total)
 
     def tick(self):
         now = self.clock()
@@ -254,8 +357,12 @@ class CallControl:
             report = self.report_due if in_call and now >= self.report_at else None
             if report:
                 self.report_due = None
+            if not in_call:
+                self.echo = None
         if report:
             self._transmit(report, power=10)
+        elif self.echo and in_call and not self.rx and now >= self.echo["at"]:
+            self._send_echo()
         elif in_call and not self.rx and (self.hello_due or (not self.call.peer_heard and now >= self.next_hello)):
             # say hello until they are heard, and answer theirs: they may not have heard ours
             self.hello_due = False
@@ -278,6 +385,7 @@ class CallControl:
             self._stop_ring()
         elif name == "voice_on":
             self.next_hello = 0.0
+            self.noise_dbm = []
             self.st.voice_channel_changed()
         elif name == "voice_off":
             talker = self.st.talker

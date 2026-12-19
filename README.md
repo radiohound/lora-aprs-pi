@@ -277,6 +277,26 @@ digipeating.
 Speech is coded with [Codec2](https://github.com/drowe67/codec2) (David Rowe and
 contributors, LGPL 2.1), used as installed by the system.
 
+### Parrot mode: testing range alone
+
+Leave one station at home with **Parrot mode** ticked (Settings → Voice; Voice over LoRa must be
+ticked too) and take a second one, or a pager or T-Deck, out with you.
+
+- **It answers by itself,** only your own callsign (any number) unless you list others.
+- **Each time you talk and release,** it records the transmission, sends its report, then after
+  a few seconds **sends the same packets back**, so you hear how you arrived. Lost packets stay
+  lost.
+- **Recordings** are on the home station's Voice tab: audio, your position and distance (when
+  your radio sends a position), lost and damaged packets, RSSI, SNR and the noise floor (not on
+  concentrator boards). Each has a packet log with the raw bytes, and all of them download as a
+  spreadsheet. They are kept in `/etc/lora-aprs-pi/recordings` until you delete them; recording
+  stops when less than 200 MB is free.
+- **No headset is needed** on the home station.
+- **The echo's power** is the *Voice power* setting, and can't be more than *Maximum power at the
+  antenna* under Radio, so raise that too if you want a strong echo.
+
+This is a loopback test with one operator, not a contact.
+
 ## MQTT (the LoRa APRS map)
 
 Settings → **MQTT** sends what this station hears to the

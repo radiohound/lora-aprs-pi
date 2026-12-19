@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 
-from lora_aprs_pi import hardware, sim_radio, talk, voice, voicecall
+from lora_aprs_pi import hardware, sim_radio, talk, voice, voicecall, voicefec
 from lora_aprs_pi.station import Station
 
 AIR = []                                    # every radio on the air
@@ -202,6 +202,74 @@ class TwoStations(unittest.TestCase):
         self.assertIsNone(voicecall.parse("VOICE? 433.200 SF9 3200")[1])
         self.assertEqual(voicecall.parse("voice no busy"), ("decline", None, "busy"))
         self.assertIsNone(voicecall.parse("Voices carry"))
+
+
+class Parrot(TwoStations):
+    """b is left at home in parrot mode; a calls it."""
+
+    def parrot(self, calls=""):
+        a, b = self.stations
+        for s, lat in ((a, 37.20), (b, 37.07)):
+            self.assertEqual(s.change_settings({"beacon": {"latitude": lat, "longitude": -121.56}}), {})
+        self.assertEqual(b.change_settings({"voice": {"parrot": True, "parrot_calls": calls, "parrot_delay_s": 2}}), {})
+        b.recordings.codec = Codec
+        self.assertTrue(wait(lambda: all(s.radio and not s.radio_dirty for s in self.stations)))
+        return a, b
+
+    def test_records_and_sends_it_back(self):
+        a, b = self.parrot()
+        echoed, heard = [], a.calls.voice_rx
+
+        def voice_rx(raw, *args):
+            echoed.append(bytes(raw))
+            heard(raw, *args)
+        a.calls.voice_rx = voice_rx
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: a.calls.state() == b.calls.state() == voicecall.IN_CALL), "not answered by itself")
+        self.assertTrue(wait(lambda: a.calls.call.peer_heard and b.calls.call.peer_heard), "no hello")
+        send, spoken = a.radio.transmit, []
+
+        def transmit(payload, *args, **kw):
+            if voicefec.unpack(payload):
+                spoken.append(bytes(payload))
+                if len(spoken) == 4:                          # the fourth packet never arrives
+                    return 0.02
+            return send(payload, *args, **kw)
+        a.radio.transmit = transmit
+        ident, why = a.talk_start()
+        self.assertIsNone(why)
+        for _ in range(7):
+            time.sleep(0.3)
+            a.talk_keep(ident)
+        a.talk_stop(ident)
+        self.assertTrue(wait(lambda: b.recordings.list() and b.recordings.list()[0]["echo_sent"], 15), "no echo")
+        rec = b.recordings.list()[0]
+        self.assertEqual((rec["call"], rec["lost_numbers"]), (a._my_call(), [3]))
+        self.assertEqual(rec["received"], rec["total"] - 1)
+        self.assertEqual(rec["echo_sent"], rec["received"])
+        self.assertAlmostEqual(rec["distance_km"], 14.46, delta=0.1)
+        self.assertIsNotNone(rec["rssi_avg"])
+        back = [p for p in echoed if voicefec.unpack(p)]
+        self.assertEqual(back, spoken[:3] + spoken[4:])         # unchanged, the lost one still missing
+        self.assertTrue(wait(lambda: b.recordings.list()[0]["audio"]), "no audio")
+        self.assertIsNotNone(b.recordings.path(rec["name"] + ".wav"))
+        self.assertIsNone(b.recordings.path("../config.json"))
+        self.assertIn(rec["name"], b.recordings.csv())
+        self.assertEqual(a.recordings.list(), [])
+
+    def test_answers_nobody_else(self):
+        a, b = self.parrot(calls="N6ABC")
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: a.calls.state() == voicecall.IDLE and a.calls.call.reason), "no answer")
+        self.assertEqual((a.calls.call.reason, b.calls.state()), ("Declined", voicecall.IDLE))
+
+
+for name in [n for n in dir(TwoStations) if n.startswith("test_")]:
+    setattr(Parrot, name, None)                 # already run above
+
+
+class ParrotConcentrator(Parrot):
+    profile = "rak2287_433"
 
 
 class TwoConcentrators(TwoStations):
