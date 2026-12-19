@@ -21,14 +21,30 @@ class LinkedRadio(sim_radio.SimRadio):
         AIR.append(self)
 
     def poll(self):
+        self.damaged = None
         try:
-            return self.inbox.get_nowait()
+            got = self.inbox.get_nowait()
         except queue.Empty:
             return None
+        if got[0] == "damaged":                              # as SX126x: no payload, the bytes set aside
+            self.damaged = got[1]
+            return (None,) + got[2:]
+        return got
 
     def channel(self):
         """(MHz, SF) a one-radio board is listening on."""
         return self.parked or (float(self.settings["freq_mhz"]), int(self.settings["sf"]))
+
+    def deliver_damaged(self, payload, sent_on):
+        """payload arrives at every other radio with a bad CRC."""
+        heard = {"sf": sent_on[1], "bw_khz": 125, "cr": 5, "freq_mhz": sent_on[0], "damaged": payload}
+        for other in AIR:
+            if other is self:
+                continue
+            if other.wide:
+                other.inbox.put((None, -70.0, -8.0, 0, heard))
+            elif other.channel() == sent_on:
+                other.inbox.put(("damaged", payload, -70.0, -8.0, 0))
 
     def transmit(self, payload, chip_dbm=None, sf=None, freq_mhz=None):
         sent_on = (freq_mhz or float(self.settings["freq_mhz"]), sf or int(self.settings["sf"]))
@@ -256,6 +272,34 @@ class Parrot(TwoStations):
         self.assertIsNone(b.recordings.path("../config.json"))
         self.assertIn(rec["name"], b.recordings.csv())
         self.assertEqual(a.recordings.list(), [])
+
+    def test_a_damaged_packet_is_repaired(self):
+        a, b = self.parrot()
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: a.calls.call.peer_heard and b.calls.call.peer_heard), "no hello")
+        send, spoken = a.radio.transmit, []
+
+        def transmit(payload, *args, **kw):
+            if voicefec.unpack(payload):
+                spoken.append(bytes(payload))
+                if len(spoken) == 4:                          # a few bits of the fourth are wrong
+                    bad = bytearray(payload)
+                    for i in (5, 20, 40):
+                        bad[i] ^= 1
+                    a.radio.deliver_damaged(bytes(bad), (kw["freq_mhz"], kw["sf"]))
+                    return 0.02
+            return send(payload, *args, **kw)
+        a.radio.transmit = transmit
+        ident, why = a.talk_start()
+        self.assertIsNone(why)
+        for _ in range(7):
+            time.sleep(0.3)
+            a.talk_keep(ident)
+        a.talk_stop(ident)
+        self.assertTrue(wait(lambda: b.recordings.list() and b.recordings.list()[0]["echo_sent"], 15), "no echo")
+        rec = b.recordings.list()[0]
+        self.assertEqual((rec["lost_numbers"], rec["broken"], rec["repaired"]), ([], 1, 1))
+        self.assertEqual(rec["received"], rec["total"])
 
     def test_both_ends_keep_a_record(self):
         a, b = self.parrot()

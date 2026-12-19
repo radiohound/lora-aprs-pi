@@ -286,6 +286,8 @@ ticked too) and take a second one, or a pager or T-Deck, out with you.
 - **Each time you talk and release,** it records the transmission, sends its report, then after
   a few seconds **sends the same packets back**, so you hear how you arrived. Lost packets stay
   lost.
+- **Damaged 2400 EC packets** (bad CRC) are repaired where possible, as the pager does, and the
+  record counts them. A callsign or position is never taken from one.
 - **Recordings** are on the home station's Voice tab: audio, your position and distance (when
   your radio sends a position), lost and damaged packets, RSSI, SNR and the noise floor (not on
   concentrator boards). Each has a packet log with the raw bytes, and all of them download as a

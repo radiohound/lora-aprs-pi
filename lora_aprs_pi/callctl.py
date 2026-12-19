@@ -226,12 +226,19 @@ class CallControl:
                     if not (self.rx and not self.rx["seqs"]):
                         self.rx = self._new_rx(raw[5], raw[4])
                     self.report, self.echo = None, None
-            elif kind == voicelink.K_VOICE and (crc_good or ((self.parrot or self.mine) and ec and ec["avg_dist"] <= 2.0 and ec["header_fixed"] <= 2)):
+            elif kind == voicelink.K_VOICE and (crc_good or ((self.parrot or self.mine) and self._believable(ec))):
                 self._speech(raw, ec, rssi, snr)                # testing: keeps a damaged packet 2400 EC can repair
             elif kind == voicelink.K_VOICE and (self.parrot or self.mine):
                 self.broken(rssi, snr)
             elif kind == voicelink.K_END and self.rx and len(raw) >= 5:
                 self._finish_rx(raw[3] | raw[4] << 8)
+
+    def _believable(self, ec):
+        """Is a damaged packet worth keeping? The pager's test (its voicesession.h)."""
+        if not ec or ec["avg_dist"] > 2.0 or ec["header_fixed"] > 2:
+            return False
+        seqs = self.rx["seqs"] if self.rx else None
+        return ec["seq"] <= (max(seqs) + 4 if seqs else 6)      # a number far ahead is a damaged one
 
     def _new_rx(self, mode, flags=0x40):
         now = self.clock()
@@ -249,7 +256,7 @@ class CallControl:
         rx = self.rx
         seq = ec["seq"] if ec else raw[1] | raw[2] << 8
         rx["last"] = self.clock()
-        if rx["slow"]:
+        if rx["slow"] and self.crc_good:                    # a callsign or position is never taken from a damaged packet
             if ec:
                 rx["data"].put(seq, ec["slow"])
             else:

@@ -194,6 +194,11 @@ class TestDriver(unittest.TestCase):
         chip.deliver(b"garbled", extra_irq=sx.IRQ_CRC_ERR)
         payload, rssi, snr, fo = radio.poll()
         self.assertIsNone(payload)
+        self.assertEqual(radio.damaged, b"garbled")           # set aside for voice to repair
+        chip.deliver(b"whole")
+        self.assertEqual((radio.poll()[0], radio.damaged), (b"whole", None))
+        chip.deliver(b"garbled", extra_irq=sx.IRQ_HEADER_ERR)
+        self.assertEqual((radio.poll()[0], radio.damaged), (None, None))
 
     def test_transmit_then_back_to_receive(self):
         radio, chip, gpio, prof = make_radio()

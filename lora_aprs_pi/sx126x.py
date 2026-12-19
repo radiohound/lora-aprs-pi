@@ -426,6 +426,7 @@ class SX126x:
 
     def poll(self):
         """None, or a received packet as (payload or None on CRC error, RSSI, SNR, frequency offset Hz)."""
+        self.damaged = None
         if not self._irq_pending():
             return None
         irq = self.irq_status()
@@ -436,12 +437,15 @@ class SX126x:
             return None
         rssi, snr = self._packet_status()
         fo = self._freq_error_hz()
-        if irq & (IRQ_CRC_ERR | IRQ_HEADER_ERR):
+        if irq & IRQ_HEADER_ERR:                           # the length can't be trusted
             return (None, rssi, snr, fo)
         length, start = self._read(GET_RX_BUFFER_STATUS, 2)
         self._wait_busy()
-        data = self.spi.xfer([READ_BUFFER, start, 0] + [0] * length)[3:]
-        return (bytes(data), rssi, snr, fo)
+        data = bytes(self.spi.xfer([READ_BUFFER, start, 0] + [0] * length)[3:])
+        if irq & IRQ_CRC_ERR:
+            self.damaged = data                            # for the voice listener, which may repair it
+            return (None, rssi, snr, fo)
+        return (data, rssi, snr, fo)
 
     def _freq_error_hz(self):
         """How far the sender was off frequency, as RadioLib's getFrequencyError() works it out."""
