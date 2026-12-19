@@ -355,6 +355,8 @@ class Station:
                 return None, "Wait for the call to be answered."
             if vc["mode"] not in talk.MODE_NUMBERS:
                 return None, "voice.mode in the settings file isn't 3200, 2400, 2400ec or 1600."
+            if not (self.simulate or voice.find_device(vc["device"], "c")):
+                return None, "No microphone found: plug a USB headset into the Pi."
             if self.talker:
                 return None, "Already talking."
             if self.voice and self.voice.hearing():

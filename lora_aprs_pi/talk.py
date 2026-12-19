@@ -31,7 +31,7 @@ class Mic:
     """sox records at 48 kHz and hands over filtered 8 kHz speech."""
 
     def __init__(self, device, gain=1.2):
-        self.proc = subprocess.Popen(["sox", "-q", "--buffer", "640", "-t", "alsa", "-r", "48000", "-c", "1", device,
+        self.proc = subprocess.Popen(["sox", "-q", "--buffer", "640", "-t", "alsa", "-r", "48000", "-c", "1", voice.find_device(device, "c") or "default",
                                       "-t", "raw", "-r", "8000", "-e", "signed", "-b", "16", "-c", "1", "-",
                                       "sinc", "-3600", "rate", "-v", "vol", str(gain)], stdout=subprocess.PIPE)
 

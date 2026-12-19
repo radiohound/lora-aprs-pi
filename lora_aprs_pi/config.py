@@ -74,7 +74,7 @@ DEFAULTS = {
     "voice": {                        # LoRa Voice (a headset on the Pi), set on the page's Voice tab
         "play": False,
         "freq_mhz": 433.200,          # the voice channel; the concentrator listens there while voice is on
-        "device": "plughw:CARD=III",
+        "device": "auto",             # the first USB sound card, or an ALSA name such as plughw:CARD=III
         "mode": "2400ec",             # what we send: 3200 | 2400 | 2400ec | 1600
         "sf": 7,                      # 5 to 8
         "mic_gain": "normal",         # low | normal | high

@@ -11,7 +11,9 @@ import array
 import ctypes
 import ctypes.util
 import logging
+import os
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -26,6 +28,31 @@ MODES = {0: (8, 8, 0), 1: (6, 8, 1), 2: (6, 4, 5), 3: (8, 4, 2)}
 PACKET_S = 0.160
 END_SILENCE_S = 1.5
 MAX_GAP = 12                  # lost packets filled with silence; a longer hole is skipped
+
+
+def find_device(configured, way, proc="/proc/asound"):
+    """The sound device for "p" (playing) or "c" (recording), or None when there is none.
+
+    voice.device in the settings file wins while that card is plugged in. Otherwise, or with
+    "auto", it is the first USB sound card that can do the job: headsets, and separate USB
+    microphones and speakers, need no setting."""
+    try:
+        with open(os.path.join(proc, "cards")) as f:
+            cards = re.findall(r"^\s*(\d+)\s+\[(\S+)\s*\]:\s*(\S+)", f.read(), re.M)
+    except OSError:
+        cards = []
+    if configured and configured != "auto":
+        named = re.search(r"CARD=([^,]+)", configured)
+        if not named or any(name == named.group(1) for _, name, _ in cards):
+            return configured
+    for number, name, driver in cards:
+        try:
+            pcms = os.listdir(os.path.join(proc, "card" + number))
+        except OSError:
+            continue
+        if driver == "USB-Audio" and any(x.startswith("pcm") and x.endswith(way) for x in pcms):
+            return "plughw:CARD=" + name
+    return None
 
 
 class Codec2:
@@ -86,7 +113,7 @@ class Speaker:
 
     def __init__(self, device):
         self.proc = subprocess.Popen(["sox", "-q", "--buffer", "1024", "-t", "raw", "-r", "8000", "-e", "signed", "-b", "16",
-                                      "-c", "1", "-", "-t", "alsa", "-r", "48000", device, "vol", str(self.volume)], stdin=subprocess.PIPE)
+                                      "-c", "1", "-", "-t", "alsa", "-r", "48000", find_device(device, "p") or "default", "vol", str(self.volume)], stdin=subprocess.PIPE)
 
     def write(self, pcm):
         self.proc.stdin.write(pcm)

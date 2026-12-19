@@ -98,6 +98,36 @@ def said(mode, **kw):
         out.append(p)
 
 
+class FindDevice(unittest.TestCase):
+    def proc(self, cards):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        lines = []
+        for n, (name, driver, pcms) in enumerate(cards):
+            lines.append(f" {n} [{name:<15}]: {driver} - something\n                      longer name\n")
+            os.mkdir(os.path.join(d.name, f"card{n}"))
+            for p in pcms:
+                os.mkdir(os.path.join(d.name, f"card{n}", p))
+        with open(os.path.join(d.name, "cards"), "w") as f:
+            f.write("".join(lines))
+        return d.name
+
+    def test_picks_the_usb_card(self):
+        proc = self.proc([("Headphones", "bcm2835_headpho", ["pcm0p"]), ("Speaker", "USB-Audio", ["pcm0p"]),
+                          ("Mic", "USB-Audio", ["pcm0c"])])
+        self.assertEqual(voice.find_device("auto", "p", proc), "plughw:CARD=Speaker")
+        self.assertEqual(voice.find_device("auto", "c", proc), "plughw:CARD=Mic")
+
+    def test_a_named_card_wins_only_while_it_is_there(self):
+        proc = self.proc([("A", "USB-Audio", ["pcm0p", "pcm0c"]), ("B", "USB-Audio", ["pcm0p", "pcm0c"])])
+        self.assertEqual(voice.find_device("plughw:CARD=B", "c", proc), "plughw:CARD=B")
+        self.assertEqual(voice.find_device("plughw:CARD=III", "c", proc), "plughw:CARD=A")
+
+    def test_none_plugged_in(self):
+        proc = self.proc([("Headphones", "bcm2835_headpho", ["pcm0p"])])
+        self.assertIsNone(voice.find_device("auto", "c", proc))
+
+
 class TalkTest(unittest.TestCase):
     def test_2400ec_packets_read_back(self):
         out = said("2400ec")
