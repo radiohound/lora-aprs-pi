@@ -380,3 +380,19 @@ None of these exists yet, and none is promised.
   433 MHz board and its filtering support would need checking first.
 - **Watching airtime:** more channels can bring more packets to repeat, and so
   more time unable to listen.
+
+## LoRa Voice (headset on the Pi)
+
+With a USB headset on the Pi and `"voice": {"play": true}` in the settings
+file, the station plays voice heard on `voice.freq_mhz` (433.200), and the
+web page's **Voice** tab has a hold-to-talk button that uses the headset's
+microphone. It needs `sox` and Codec2 (`libcodec2`). `voice.mode` is what the
+button sends (`2400ec`, or `3200`, `2400`, `1600`); `voice.power_dbm` is the
+radio chip's power while talking (10).
+
+- Listen on a pager or T-Deck with **Menu → LoRa Voice → Monitor voice
+  channel**. Nothing rings them and no call is set up.
+- A transmission ends when the button is let go, 1.5 s after the page stops
+  reaching the Pi, or after 30 s.
+- While talking the station sends and hears nothing else.
+- With no settings password, anyone who can open the page can transmit.

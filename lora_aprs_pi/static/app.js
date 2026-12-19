@@ -56,7 +56,7 @@ function inMinutes(s) {
 
 // ---------- tabs ----------
 
-const tabs = ["status", "heard", "messages", "settings", "wifi"];
+const tabs = ["status", "heard", "messages", "voice", "settings", "wifi"];
 function show(name) {
   for (const t of tabs) {
     $(`#tab-${t}`).hidden = t !== name;

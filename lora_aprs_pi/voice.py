@@ -14,6 +14,7 @@ import logging
 import queue
 import subprocess
 import threading
+import time
 
 from . import voicefec
 
@@ -35,6 +36,8 @@ class Codec2:
         lib.codec2_destroy.argtypes = [ctypes.c_void_p]
         lib.codec2_samples_per_frame.argtypes = [ctypes.c_void_p]
         lib.codec2_decode.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p]
+        lib.codec2_encode.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        lib.codec2_bits_per_frame.argtypes = [ctypes.c_void_p]
         self.lib, self.state = lib, lib.codec2_create(mode)
         self.samples = lib.codec2_samples_per_frame(self.state)
 
@@ -42,6 +45,11 @@ class Codec2:
         out = (ctypes.c_int16 * self.samples)()
         self.lib.codec2_decode(self.state, out, frame)
         return bytes(out)
+
+    def encode(self, pcm):
+        bits = ctypes.create_string_buffer((self.lib.codec2_bits_per_frame(self.state) + 7) // 8)
+        self.lib.codec2_encode(self.state, bits, ctypes.create_string_buffer(pcm, len(pcm)))
+        return bits.raw
 
     def close(self):
         self.lib.codec2_destroy(self.state)
@@ -95,6 +103,8 @@ class Player:
 
     def __init__(self, device, codec=Codec2, speaker=Speaker, table=ge_table):
         self.device, self.codec, self.speaker, self.table = device, codec, speaker, table
+        self.who = None                 # the call sign from the transmission being heard
+        self.heard_at = 0.0
         self.ec = None                  # the 2400 EC transmission: [receiver, codec, speaker, next block]
         self.queue = queue.Queue(maxsize=400)
         self.thread = threading.Thread(target=self._run, name="voice", daemon=True)
@@ -107,11 +117,16 @@ class Player:
         ec = voicefec.unpack(raw)                       # its bytes are scrambled, so this is tried first
         if ec is None and (not crc_good or not K_CFG <= raw[0] >> 4 <= 6):
             return False
+        self.heard_at = time.monotonic()
         try:
             self.queue.put_nowait((bytes(raw), ec, crc_good))
         except queue.Full:
             pass
         return True
+
+    def hearing(self):
+        """Someone is transmitting right now."""
+        return time.monotonic() - self.heard_at < END_SILENCE_S and self.heard_at > 0
 
     def stop(self):
         self.queue.put(None)
@@ -197,9 +212,11 @@ class Player:
         kind, mode, seq = raw[0] >> 4, raw[0] & 15, raw[1] | raw[2] << 8
         if kind == K_CFG and len(raw) >= 6:
             over = self._finish(over)
-            log.info("%s is transmitting", raw[6:].decode("ascii", "replace") or "someone")
+            self.who = raw[6:].decode("ascii", "replace") or None
+            log.info("%s is transmitting", self.who or "someone")
         elif kind == K_END:
             over = self._finish(over)
+            self.heard_at = 0.0
         elif kind == K_VOICE:
             if mode not in MODES:
                 log.info("voice packet in mode %d (2400 EC is not supported yet)", mode)

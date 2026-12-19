@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from lora_aprs_pi import voice, voicefec
+from lora_aprs_pi import talk, voice, voicefec
 from lora_aprs_pi.station import Station
 
 log = []
@@ -60,6 +60,82 @@ class EcTest(unittest.TestCase):
         raw[10] ^= 0x04
         hurt = voicefec.unpack(bytes(raw))
         self.assertEqual((hurt["seq"], hurt["ok"]), (clean["seq"], clean["ok"]))
+
+
+class FakeMic:
+    def __init__(self, device, frames=15):
+        self.frames = frames
+
+    def read(self, n):
+        self.frames -= 1
+        return bytes(n) if self.frames >= 0 else None
+
+    def close(self):
+        pass
+
+
+class FakeEncoder:
+    samples = 160
+
+    def __init__(self, mode):
+        self.size = 6 if mode == 1 else 8
+
+    def encode(self, pcm):
+        return b"\x5a" * self.size
+
+    def close(self):
+        pass
+
+
+def said(mode, **kw):
+    t = talk.Talker("K6ATV-1", mode, "dev", 1, mic=kw.pop("mic", FakeMic), codec=FakeEncoder, **kw)
+    t.start()
+    out = []
+    while True:
+        p = t.queue.get(timeout=5)
+        if p is None:
+            return out
+        out.append(p)
+
+
+class TalkTest(unittest.TestCase):
+    def test_2400ec_packets_read_back(self):
+        out = said("2400ec")
+        cfg, speech, end = out[0], out[1:-1], out[-1]
+        self.assertEqual((cfg[0], cfg[3], cfg[5], cfg[6:]), (0x14, 7, 4, b"K6ATV-1"))
+        self.assertEqual([len(p) for p in speech], [53, 53, 53, 54])      # 15 frames: three blocks and the closing packet
+        self.assertEqual([voicefec.unpack(p)["seq"] for p in speech], [0, 1, 2, 3])
+        self.assertEqual(end, bytes([0x34, 0, 0, 4, 0]) + b"K6ATV-1")
+
+    def test_3200_packets(self):
+        out = said("3200")
+        self.assertEqual([len(p) for p in out[1:-1]], [3 + 64 + 2, 3 + 64 + 2 + 1])
+        self.assertEqual(out[1][3:11], b"\x5a" * 8)
+        self.assertEqual(out[1][67:69], talk.pack_call("K6ATV-1")[:2])
+
+    def test_stops_when_the_page_goes_quiet(self):
+        now = [0.0]
+
+        def clock():
+            now[0] += 0.1
+            return now[0]
+        out = said("3200", mic=lambda d: FakeMic(d, frames=10 ** 6), clock=clock)
+        self.assertLess(len(out), 6)
+
+    def test_station_refuses_then_allows(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            self.assertIsNone(st.talk_start()[0])                       # voice is off
+            st.cfg["voice"]["play"] = True
+            st.cfg["station"]["callsign"] = "K6ATV"
+            st.radio = object()
+            ident, why = st.talk_start()
+            self.assertIsNone(why)
+            self.assertEqual(st.talk_start()[1], "Already talking.")
+            self.assertIsNone(st.talk_keep(ident + 1))
+            self.assertIsNotNone(st.talk_keep(ident))
+            st.talk_stop(ident)
+            self.assertIsNone(st.talk_keep(ident))
 
 
 class PlayerTest(unittest.TestCase):

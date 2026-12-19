@@ -173,3 +173,35 @@ class Receiver:
         self.track.step(frame)
         self.last = frame
         return frame, fade
+
+
+# ---- sending ----
+
+def golay_encode(data):
+    d = data & 0xFFF
+    c = d << 11 | _rem(d << 11)
+    return c << 1 | (bin(c).count("1") & 1)
+
+
+def pack(header_byte, seq, slow, frames):
+    """The 53 bytes: frames is six 6-byte Codec2 2400 frames in packet order, slow two bytes."""
+    bits = []
+
+    def put(value, n):
+        bits.extend(value >> i & 1 for i in range(n))
+
+    header = header_byte | seq << 8
+    put(golay_encode(header & 0xFFF), 24)
+    put(golay_encode(header >> 12 & 0xFFF), 24)
+    put(slow[0], 8)
+    put(slow[1], 8)
+    each = [[f[k // 8] >> (7 - k % 8) & 1 for k in range(48)] for f in frames]
+    for f in each:
+        put(golay_encode(sum(f[k] << j for j, k in enumerate(PROT))), 24)
+    for f in each:
+        bits.extend(f[k] for k in FREE)
+    out = bytearray(PACKET_BYTES)
+    for i, bit in enumerate(bits):
+        p = i * 151 % PACKET_BITS
+        out[p // 8] |= bit << (p % 8)
+    return bytes(out)

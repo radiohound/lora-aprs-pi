@@ -75,6 +75,8 @@ DEFAULTS = {
         "play": False,
         "freq_mhz": 433.200,          # must also be ticked as an extra channel on a concentrator
         "device": "plughw:CARD=III",
+        "mode": "2400ec",             # what the talk button sends: 3200 | 2400 | 2400ec | 1600
+        "power_dbm": 10,              # from the radio chip, never above the station's own power
     },
     "ble": {
         "enabled": False,             # Bluetooth LE TNC for a phone APRS app (needs the Pi's Bluetooth or a USB adapter)

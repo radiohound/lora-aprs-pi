@@ -44,6 +44,15 @@
     <p class="fineprint" id="s-version"></p>
   </section>
 
+  <!-- Voice -->
+  <section id="tab-voice" class="tab voice" hidden aria-labelledby="t-voice">
+    <p id="v-channel" class="hint">–</p>
+    <p id="v-who" class="v-who">&nbsp;</p>
+    <p id="v-sub" class="hint">&nbsp;</p>
+    <button id="v-ptt" class="ptt" type="button" disabled>Hold to talk</button>
+    <p id="v-note" class="hint">Talks through the headset on the Pi.</p>
+  </section>
+
   <!-- Heard -->
   <section id="tab-heard" class="tab" hidden aria-labelledby="t-heard">
     <p id="heard-empty" class="empty">Nothing heard yet. Packets show up here as soon as the radio hears them.</p>
@@ -450,11 +459,13 @@
   <button role="tab" id="t-status" aria-controls="tab-status" aria-selected="true">Status</button>
   <button role="tab" id="t-heard" aria-controls="tab-heard" aria-selected="false">Heard <span id="heard-badge" class="badge" hidden></span></button>
   <button role="tab" id="t-messages" aria-controls="tab-messages" aria-selected="false">Messages <span id="msg-badge" class="badge" hidden></span></button>
+  <button role="tab" id="t-voice" aria-controls="tab-voice" aria-selected="false">Voice</button>
   <button role="tab" id="t-settings" aria-controls="tab-settings" aria-selected="false">Settings</button>
   <button role="tab" id="t-wifi" aria-controls="tab-wifi" aria-selected="false">WiFi</button>
 </nav>
 
 <script src="/app.js"></script>
 <script src="/messages.js"></script>
+<script src="/voice.js"></script>
 </body>
 </html>

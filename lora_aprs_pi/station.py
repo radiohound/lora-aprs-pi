@@ -5,11 +5,12 @@ import copy
 import logging
 import math
 import os
+import queue
 import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon, voice
+from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon, talk, voice
 from .sx126x import airtime_s
 from .gps import Gps
 from .sx126x import RadioError
@@ -70,6 +71,8 @@ class Station:
         self.noise_due = 0
 
         self.voice = None                    # plays LoRa Voice when config voice.play is set
+        self.talker = None                   # the transmission the talk button is holding open
+        self._talk_number = 0
         self.ble = None                      # Bluetooth LE TNC for a phone app, when ticked
         self.ble_limit = ax25kiss.SendLimiter()
         self.ble_refused = 0
@@ -282,6 +285,81 @@ class Station:
                 pass
         self.radio = None
 
+    # ---- talking (the web page's button) ----
+
+    def talk_start(self):
+        """(id, None) when a transmission began, else (None, why not)."""
+        with self.lock:
+            cfg = copy.deepcopy(self.cfg)
+            call, vc = cfg["station"]["callsign"], cfg["voice"]
+            prof, settings = config.radio_settings(cfg)
+            if not vc["play"]:
+                return None, "Voice is off on this station."
+            if call == "N0CALL":
+                return None, "Set your callsign first."
+            if self.radio is None:
+                return None, "The radio isn't working."
+            if not (self.simulate or hardware.is_concentrator(prof)):
+                return None, "Talking needs a concentrator board for now."
+            if vc["mode"] not in talk.MODE_NUMBERS:
+                return None, "voice.mode in the settings file isn't 3200, 2400, 2400ec or 1600."
+            if self.talker:
+                return None, "Already talking."
+            if self.voice and self.voice.hearing():
+                return None, "Someone else is talking."
+            self._talk_number += 1
+            self.talker = talk.Talker(call, vc["mode"], vc["device"], self._talk_number)
+            return self.talker.ident, None
+
+    def talk_keep(self, ident):
+        t = self.talker
+        if not t or t.ident != ident or t.done or not t.held:
+            return None
+        t.keep()
+        return t.left_s()
+
+    def talk_stop(self, ident):
+        t = self.talker
+        if t and t.ident == ident:
+            t.release()
+
+    def voice_status(self):
+        with self.lock:
+            vc = self.cfg["voice"]
+            out = {"enabled": vc["play"], "freq_mhz": vc["freq_mhz"], "sf": talk.SF, "mode": vc["mode"]}
+        t, v = self.talker, self.voice
+        if not out["enabled"]:
+            out["state"] = "off"
+        elif t:
+            out.update(state="talking", left_s=t.left_s())
+        elif v and v.hearing():
+            out.update(state="hearing", who=v.who)
+        else:
+            out.update(state="ready", who=v.who if v else None)
+        return out
+
+    def _talk(self, talker):
+        """Send what the talker queues. Nothing else is sent meanwhile: the packets have to leave
+        as fast as the speech arrives, and the radio can't listen while it sends anyway."""
+        with self.lock:
+            vc = dict(self.cfg["voice"])
+            _, settings = config.radio_settings(self.cfg)
+        power = min(vc["power_dbm"], settings["chip_dbm"])
+        log.info("talking on %.3f MHz", vc["freq_mhz"])
+        talker.start()
+        try:
+            while not self._stop.is_set():
+                try:
+                    packet = talker.queue.get(timeout=5)
+                except queue.Empty:
+                    break
+                if packet is None:
+                    break
+                self.radio.transmit(packet, power, sf=talk.SF, freq_mhz=vc["freq_mhz"])
+        finally:
+            talker.release()
+            self.talker = None
+
     def _loop(self):
         while not self._stop.is_set():
             pass_start = time.monotonic()
@@ -293,6 +371,9 @@ class Station:
                     self.radio_dirty = False
                     self._close_radio()
                     self._open_radio()
+
+                if self.talker:
+                    self._talk(self.talker)
 
                 got = self.radio.poll()
                 if got:
