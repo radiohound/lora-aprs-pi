@@ -319,13 +319,14 @@ about the best case for this distance. Don't expect it from ordinary ground.
 TX400-BLG-55 fiberglass antenna (6 dBi) on the roof, 4.5 feet (1.4 m) above the ground. The powers
 below are what went to the antenna, before antenna gain and not counting any cable loss.
 
-| Car power | Base power | Transmissions | Packets the base heard | Packets the car got back |
+| Car power | Base power | Transmissions | Car to base: base station received | Base to car: car got back |
 |---|---|---|---|---|
-| 1 W | 1 W | 4 | 93% | 96% |
-| 0.32 W | 1 W | 2 | 93% | 96% |
-| 0.16 W | 1 W | 3 | 85% | 99% (2 transmissions; the third didn't come back) |
+| 1 W | 1 W | 4 | 351 of 378 (93%) | 338 of 351 (96%) |
+| 0.32 W | 1 W | 2 | 158 of 170 (93%) | 152 of 158 (96%) |
+| 0.16 W | 1 W | 3 | 233 of 274 (85%) | 148 of 150 (99%), two transmissions; the third didn't come back |
 
-"Got back" is the share of the packets the base sent back. Both ends kept their own records and
+The figures are packets. The base can only send back what it received, so the last column is
+counted out of that. Both ends kept their own records and
 audio. Signal at the base was about -92 to -95 dBm, with average SNR between -1 and -5 dB. Lost
 speech was partly filled in by the receiver: at the base, 1.8% of speech was silent overall, and
 3.9% at 0.16 W. Repair of damaged packets on this radio was added to the Pi software after the
