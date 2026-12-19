@@ -256,6 +256,8 @@ class SX126x:
 
     def __init__(self, prof, spi=None, gpio=None):
         self._arriving_since = None        # when a packet started arriving (noise readings pause)
+        self.parked = None                 # (MHz, SF) while listening on a voice channel, not the set one
+        self._tuned = None                 # the (MHz, SF, BW) the chip is set to now
         self.p = prof
         self.settings = None
         self.spi = None
@@ -357,6 +359,7 @@ class SX126x:
     def configure(self, s):
         """Apply frequency, SF, BW, CR, sync word and power (chip dBm) without a reset."""
         self.settings = dict(s)
+        self.parked = None
         self._cmd(SET_STANDBY, 0x00)
         freq_hz = int(round(float(s["freq_mhz"]) * 1e6))
         self._cmd(CALIBRATE_IMAGE, *image_cal_bytes(freq_hz / 1e6))
@@ -374,6 +377,7 @@ class SX126x:
         sf, bw, cr = int(s["sf"]), float(s["bw_khz"]), int(s["cr"])
         ldro = 1 if needs_ldro(sf, bw) else 0
         self._cmd(SET_MODULATION_PARAMS, sf, bw_code(bw), cr - 4, ldro)
+        self._tuned = (float(s["freq_mhz"]), sf, bw)
         self._packet_params(255)
         self.write_reg(REG_SYNC_WORD, sync_word_bytes(int(s.get("sync_word", 0x12))))
         self._cmd(SET_BUFFER_BASE_ADDRESS, 0x00, 0x00)
@@ -389,8 +393,33 @@ class SX126x:
 
     # ---- receive and transmit ----
 
+    def _channel(self, sf=None, freq_mhz=None):
+        """(MHz, SF, BW) of the settings, or of a voice channel (always 125 kHz)."""
+        s = self.settings
+        if sf is None and freq_mhz is None:
+            return float(s["freq_mhz"]), int(s["sf"]), float(s["bw_khz"])
+        return float(freq_mhz or s["freq_mhz"]), int(sf or s["sf"]), 125.0
+
+    def _tune(self, channel):
+        """Frequency, SF and bandwidth only: quick enough to do between two packets."""
+        if channel == self._tuned:
+            return
+        freq_mhz, sf, bw = channel
+        self._cmd(SET_STANDBY, 0x00)
+        f = freq_word(int(round(freq_mhz * 1e6)))
+        self._cmd(SET_RF_FREQUENCY, f >> 24, (f >> 16) & 0xFF, (f >> 8) & 0xFF, f & 0xFF)
+        cr = int(self.settings["cr"])
+        self._cmd(SET_MODULATION_PARAMS, sf, bw_code(bw), cr - 4, 1 if needs_ldro(sf, bw) else 0)
+        self._tuned = channel
+
+    def park(self, channel):
+        """Listen on (MHz, SF) until park(None) goes back to the settings."""
+        self.parked = channel
+        self.start_rx()
+
     def start_rx(self):
         self._cmd(SET_STANDBY, 0x00)
+        self._tune(self._channel(self.parked[1], self.parked[0]) if self.parked else self._channel())
         self._packet_params(255)
         self.clear_irq()
         self._rf_switch("rx")
@@ -447,15 +476,18 @@ class SX126x:
             return None
         return -raw / 2.0
 
-    def transmit(self, payload, chip_dbm=None):
+    def transmit(self, payload, chip_dbm=None, sf=None, freq_mhz=None):
         """Send one packet, wait until it's out, then go back to receive. Returns seconds on air.
-        chip_dbm sets the power for this packet only; default is the setting."""
+        chip_dbm sets the power for this packet only; default is the setting. sf and freq_mhz send
+        it on a voice channel; without them it goes on the set one, wherever we are listening."""
         if not 0 < len(payload) <= 255:
             raise RadioError("packet must be 1 to 255 bytes")
         s = self.settings
         chip = int(max(-9, min(22, s["chip_dbm"] if chip_dbm is None else min(chip_dbm, s["chip_dbm"]))))
-        expect = airtime_s(len(payload), int(s["sf"]), float(s["bw_khz"]), int(s["cr"]), int(s["preamble"]))
+        channel = self._channel(sf, freq_mhz)
+        expect = airtime_s(len(payload), channel[1], channel[2], int(s["cr"]), int(s["preamble"]))
         self._cmd(SET_STANDBY, 0x00)
+        self._tune(channel)
         self._cmd(SET_TX_PARAMS, chip & 0xFF, 0x04)
         self.clear_irq()
         self._wait_busy()

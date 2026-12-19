@@ -22,6 +22,7 @@ SAMPLE_PACKETS = [
 
 class SimRadio:
     def __init__(self, prof=None):
+        self.parked = None                  # (MHz, SF) while on a voice channel
         self.settings = None
         self.sent = []
         self.sent_power = []
@@ -49,6 +50,9 @@ class SimRadio:
 
     def rssi_now(self):
         return round(random.gauss(-112, 2), 1)
+
+    def park(self, channel):
+        self.parked = channel
 
     def transmit(self, payload, chip_dbm=None, sf=None, freq_mhz=None):
         s = self.settings

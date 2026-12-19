@@ -174,6 +174,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in ("/api/voice/answer", "/api/voice/decline", "/api/voice/end"):
                 getattr(self.station.calls, url.path.rsplit("/", 1)[1])()
                 return self._json({"ok": True})
+            if url.path == "/api/voice/listen":
+                self.station.voice_listen()
+                return self._json({"ok": True})
             if url.path == "/api/voice/start":
                 ident, why = self.station.talk_start()
                 return self._json({"id": ident} if why is None else {"error": why}, 200 if why is None else 409)

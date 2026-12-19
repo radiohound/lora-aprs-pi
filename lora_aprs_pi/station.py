@@ -24,6 +24,7 @@ FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15
 STATUS_AFTER_BEACON_S = 15     # the first status message follows the first beacon by this much
 APRSIS_SOON_S = 20             # after a login or "Send beacon now": the position on APRS-IS this soon
+LISTEN_S = 3.0                # the talk screen counts as open this long after it last said so
 
 
 def _shown(latin1_text):
@@ -68,6 +69,7 @@ class Station:
         self.calls = callctl.CallControl(self)
         self.messenger.control_hook = self.calls.on_control
         self.radio_channels = []             # what the radio was last told to listen on
+        self.listen_until = 0.0              # the page is on the talk screen (one-radio boards)
         self.is_position_due = time.time() + FIRST_BEACON_DELAY_S
         self.mqtt = None                     # MQTT connection to the collector, when ticked
         self.events = None                   # the event lines and counts it sends
@@ -312,6 +314,30 @@ class Station:
         if sorted(settings["rx_extra_mhz"]) != self.radio_channels:
             self.radio_dirty = True
 
+    def voice_listen(self):
+        """The talk screen is open. A one-radio board listens on the voice channel meanwhile."""
+        if self.cfg["voice"]["play"]:
+            self.listen_until = time.monotonic() + LISTEN_S
+
+    def one_radio(self):
+        with self.lock:
+            profile = self.cfg["radio"]["profile"]
+        return not hardware.is_concentrator(hardware.PROFILES.get(str(profile), {}))
+
+    def voice_park(self):
+        """(MHz, SF) a one-radio board should be listening on for voice, or None for APRS. A
+        concentrator hears both at once and is never moved."""
+        with self.lock:
+            vc = self.cfg["voice"]
+        if not vc["play"] or not self.one_radio():
+            return None
+        if self.calls.state() == voicecall.IN_CALL:
+            call = self.calls.call.params
+            return call.mhz, call.sf
+        if self.calls.state() == voicecall.IDLE and time.monotonic() < self.listen_until:
+            return vc["freq_mhz"], vc["sf"]
+        return None
+
     def talk_start(self):
         """(id, None) when a transmission began, else (None, why not)."""
         state, call_params = self.calls.state(), self.calls.params()
@@ -325,8 +351,6 @@ class Station:
                 return None, "Set your callsign first."
             if self.radio is None:
                 return None, "The radio isn't working."
-            if not (self.simulate or hardware.is_concentrator(prof)):
-                return None, "Talking needs a concentrator board for now."
             if state not in (voicecall.IDLE, voicecall.IN_CALL):
                 return None, "Wait for the call to be answered."
             if vc["mode"] not in talk.MODE_NUMBERS:
@@ -370,7 +394,7 @@ class Station:
                     if len(stations) == 6:
                         break
         del vc["device"]
-        out = {"enabled": vc["play"], "freq_mhz": vc["freq_mhz"], "sf": vc["sf"], "mode": vc["mode"], "settings": vc,
+        out = {"enabled": vc["play"], "one_radio": self.one_radio(), "freq_mhz": vc["freq_mhz"], "sf": vc["sf"], "mode": vc["mode"], "settings": vc,
                "stations": stations, "call": self.calls.status(here[:2] if here else None)}
         t, v = self.talker, self.voice
         if not out["enabled"]:
@@ -421,6 +445,10 @@ class Station:
                 self.calls.tick()
                 if self.radio_dirty:
                     continue
+                park = self.voice_park()
+                if park != getattr(self.radio, "parked", None) and hasattr(self.radio, "park"):
+                    self.radio.park(park)
+
                 if self.talker:
                     self._talk(self.talker)
 
@@ -431,7 +459,7 @@ class Station:
                     except Exception:                 # a strange packet must never take the radio down
                         log.exception("could not process a received packet")
 
-                quiet = self.calls.state() != voicecall.IDLE        # a voice call: our own packets wait
+                quiet = self.calls.state() != voicecall.IDLE or park is not None     # voice: our own packets wait
                 if quiet:
                     pass
                 elif self.beacon_now_flag.is_set():
@@ -483,6 +511,9 @@ class Station:
             on = heard["freq_mhz"] if heard else self.cfg["radio"]["freq_mhz"]
             call = self.calls.params()
             freq = call.mhz if call else self.cfg["voice"]["freq_mhz"]
+            parked = getattr(self.radio, "parked", None)
+            if parked and not heard:
+                on = parked[0]
             if abs(on - freq) < 0.02 and self.voice.packet(speech, raw is not None):
                 self.calls.voice_rx(speech, rssi, snr, raw is not None)
                 return                              # speech, not APRS: not listed, gated or repeated
@@ -743,7 +774,7 @@ class Station:
         plain text: nothing here is hidden in any way."""
         m = self.messenger
         now = time.time()
-        item = m.next_tx(now, control_only=self.calls.state() == voicecall.IN_CALL)
+        item = m.next_tx(now, control_only=self.calls.state() == voicecall.IN_CALL or self.voice_park() is not None)
         if item is None:
             m.flush()
             return

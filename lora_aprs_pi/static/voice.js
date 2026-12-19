@@ -53,7 +53,8 @@
     } else if (v === "talk") {
       who = talking ? "You're on the air" : hearing ? (data.who || "Someone") : "\u00a0";
       sub = talking ? `${data.left_s} s left` : !hearing && data.who ? `Last heard: ${data.who}` : "\u00a0";
-      note = !data.enabled ? "Turn voice on in Settings." : "Everyone monitoring the channel hears you.";
+      note = !data.enabled ? "Turn voice on in Settings." : data.one_radio ? "APRS is paused while this screen is open."
+        : "Everyone monitoring the channel hears you.";
     } else if (v === "home") {
       sub = !data.enabled ? "Voice is off: turn it on in Settings." : c.reason || "\u00a0";
     }
@@ -71,6 +72,9 @@
     try { data = await api("/api/voice"); } catch (e) { button.disabled = !held; return; }
     if (data.call.state === "ringing" && $("#tab-voice").hidden) window.show("voice");     // someone is calling
     if (!$("#tab-voice").hidden) show();
+    if (!$("#tab-voice").hidden && data.one_radio && data.enabled && view() === "talk") {
+      api("/api/voice/listen", {}).catch(() => {});        // keep the radio on the voice channel
+    }
   }
 
   function fill() {

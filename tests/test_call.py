@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 
-from lora_aprs_pi import sim_radio, talk, voice, voicecall
+from lora_aprs_pi import hardware, sim_radio, talk, voice, voicecall
 from lora_aprs_pi.station import Station
 
 AIR = []                                    # every radio on the air
@@ -17,6 +17,7 @@ class LinkedRadio(sim_radio.SimRadio):
     def __init__(self, prof):
         super().__init__(prof)
         self.inbox = queue.Queue()
+        self.wide = hardware.is_concentrator(prof)
         AIR.append(self)
 
     def poll(self):
@@ -25,14 +26,22 @@ class LinkedRadio(sim_radio.SimRadio):
         except queue.Empty:
             return None
 
+    def channel(self):
+        """(MHz, SF) a one-radio board is listening on."""
+        return self.parked or (float(self.settings["freq_mhz"]), int(self.settings["sf"]))
+
     def transmit(self, payload, chip_dbm=None, sf=None, freq_mhz=None):
-        freq = freq_mhz or float(self.settings["freq_mhz"])
-        heard = {"sf": sf or int(self.settings["sf"]), "bw_khz": 125, "cr": 5, "freq_mhz": freq}
+        sent_on = (freq_mhz or float(self.settings["freq_mhz"]), sf or int(self.settings["sf"]))
+        heard = {"sf": sent_on[1], "bw_khz": 125, "cr": 5, "freq_mhz": sent_on[0]}
         self.sent.append(bytes(payload))
         time.sleep(0.02)
         for other in AIR:
-            if other is not self:
+            if other is self:
+                continue
+            if other.wide:                                   # a concentrator hears every channel
                 other.inbox.put((bytes(payload), -70.0, 9.0, 0, heard))
+            elif other.channel() == sent_on:                              # one radio: only the one it is on
+                other.inbox.put((bytes(payload), -70.0, 9.0, 0))
         return 0.02
 
 
@@ -87,6 +96,8 @@ def wait(what, seconds=25):
 
 
 class TwoStations(unittest.TestCase):
+    profile = None                  # the default board: one SX1262
+
     def setUp(self):
         AIR.clear()
         saved = (sim_radio.SimRadio, talk.Talker.__init__.__defaults__, voice.Player.__init__.__defaults__, voice.Speaker)
@@ -107,8 +118,10 @@ class TwoStations(unittest.TestCase):
             os.mkdir(os.path.join(folder.name, call))
             path = os.path.join(folder.name, call, "config.json")
             with open(path, "w") as f:
-                json.dump({"station": {"callsign": call}, "voice": {"play": True, "ring": False},
-                           "beacon": {"enabled": False}}, f)
+                cfg = {"station": {"callsign": call}, "voice": {"play": True, "ring": False}, "beacon": {"enabled": False}}
+                if self.profile:
+                    cfg["radio"] = {"profile": self.profile}
+                json.dump(cfg, f)
             station = Station(path, simulate=True)
             station.start()
             self.addCleanup(station.stop)
@@ -164,12 +177,35 @@ class TwoStations(unittest.TestCase):
         self.assertTrue(wait(lambda: a.calls.state() == voicecall.IDLE))
         self.assertEqual(a.calls.call.reason, "Declined")
 
+    def test_talking_on_the_channel_without_a_call(self):
+        a, b = self.stations
+
+        def b_listens():
+            b.voice_listen()
+            return b.voice_park() is None or b.radio.parked is not None
+        a.voice_listen()
+        self.assertTrue(wait(lambda: b_listens() and (a.voice_park() is None or a.radio.parked is not None)))
+        ident, why = a.talk_start()
+        self.assertIsNone(why)
+        for _ in range(3):
+            time.sleep(0.3)
+            a.talk_keep(ident)
+            b.voice_listen()
+        self.assertTrue(wait(lambda: b.voice.who == "K6ATV-1", 3), "not heard")
+        a.talk_stop(ident)
+        if not self.profile:                                  # and back to APRS when the screen is left
+            self.assertTrue(wait(lambda: a.radio.parked is None and b.radio.parked is None, 8))
+
     def test_the_pagers_message_words(self):
         kind, params, _ = voicecall.parse("VOICE? 433.200 SF7 2401")
         self.assertEqual((kind, params.text()), ("request", "433.200 SF7 2401"))
         self.assertIsNone(voicecall.parse("VOICE? 433.200 SF9 3200")[1])
         self.assertEqual(voicecall.parse("voice no busy"), ("decline", None, "busy"))
         self.assertIsNone(voicecall.parse("Voices carry"))
+
+
+class TwoConcentrators(TwoStations):
+    profile = "rak2287_433"
 
 
 if __name__ == "__main__":

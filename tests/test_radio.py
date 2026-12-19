@@ -207,6 +207,27 @@ class TestDriver(unittest.TestCase):
         self.assertEqual(gpio.levels[prof["rx_en"]], 1)
         self.assertEqual(gpio.levels[prof["tx_en"]], 0)
 
+    def test_voice_channel(self):
+        radio, chip, _, _ = make_radio()
+        radio.begin(SETTINGS)
+        radio.start_rx()
+
+        def tuned():
+            f = chip.sent(sx.SET_RF_FREQUENCY)[-1]
+            word = int.from_bytes(bytes(f[1:5]), "big")
+            return round(word * 32e6 / 2 ** 25 / 1e6, 3), chip.sent(sx.SET_MODULATION_PARAMS)[-1][1]
+        radio.park((433.2, 7))
+        self.assertEqual(tuned(), (433.2, 7))
+        radio.transmit(b"voice", sf=7, freq_mhz=433.2)
+        self.assertEqual(tuned(), (433.2, 7))             # still listening there
+        radio.transmit(b"aprs")                           # an APRS packet goes on the APRS channel
+        self.assertEqual(chip.sent(sx.SET_TX)[-1][0], sx.SET_TX)
+        self.assertIn((433.775, 12), [(round(int.from_bytes(bytes(f[1:5]), "big") * 32e6 / 2 ** 25 / 1e6, 3), 12)
+                                      for f in chip.sent(sx.SET_RF_FREQUENCY)[-3:]])
+        self.assertEqual(tuned(), (433.2, 7))             # and back to listening for voice
+        radio.park(None)
+        self.assertEqual(tuned(), (433.775, 12))
+
     def test_433_mhz_uses_sx1268_pa_table(self):
         radio, chip, _, _ = make_radio()
         radio.begin(SETTINGS)

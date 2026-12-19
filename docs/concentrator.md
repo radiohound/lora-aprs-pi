@@ -397,6 +397,12 @@ radio chip's power while talking (10).
 - While talking the station sends and hears nothing else.
 - With no settings password, anyone who can open the page can transmit.
 
+### Single-radio HATs (SX1262)
+
+Voice works on these too, as on the pager: the radio moves to the voice channel
+during a call, or while the talk screen is open, and APRS is neither heard nor
+sent until it moves back.
+
 ### Calls
 
 The Voice tab calls a station the way the pager and T-Deck do, and can be
