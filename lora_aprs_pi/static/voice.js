@@ -53,9 +53,9 @@
     } else if (v === "talk") {
       who = talking ? "You're on the air" : hearing ? (data.who || "Someone") : "\u00a0";
       sub = talking ? `${data.left_s} s left` : !hearing && data.who ? `Last heard: ${data.who}` : "\u00a0";
-      note = !data.enabled ? "Turn Voice calls on in Voice settings." : "Everyone monitoring the channel hears you.";
+      note = !data.enabled ? "Turn voice on in Settings." : "Everyone monitoring the channel hears you.";
     } else if (v === "home") {
-      sub = !data.enabled ? "Voice calls are off: turn them on in Voice settings." : c.reason || "\u00a0";
+      sub = !data.enabled ? "Voice is off: turn it on in Settings." : c.reason || "\u00a0";
     }
     $("#v-who").textContent = who;
     $("#v-sub").textContent = sub;
@@ -139,6 +139,6 @@
   let turn = 0;
   setInterval(() => {                              // often on the Voice tab, now and then elsewhere to notice a call
     turn += 1;
-    if (!document.hidden && (!$("#tab-voice").hidden || turn % 4 === 0)) poll();
+    if (!document.hidden && !$("#t-voice").hidden && (!$("#tab-voice").hidden || turn % 4 === 0)) poll();
   }, 500);
 })();

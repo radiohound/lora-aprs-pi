@@ -60,7 +60,6 @@
       <button id="v-to-settings" class="quiet v-wide" type="button">Voice settings</button>
     </div>
     <form id="v-settings" data-in="settings">
-      <label>Voice calls<select name="play"><option value="true">On</option><option value="false">Off</option></select></label>
       <label>Voice channel<select name="freq_mhz"><option value="433.2">433.200</option><option value="433.3">433.300</option><option value="433.4">433.400</option><option value="433.6">433.600</option></select></label>
       <label>Spreading factor<select name="sf"><option value="5">SF5</option><option value="6">SF6</option><option value="7">SF7</option><option value="8">SF8</option></select></label>
       <label>Speech<select name="mode"><option value="2400ec">2400 EC</option><option value="3200">3200</option><option value="2400">2400</option><option value="1600">1600</option></select></label>
@@ -324,6 +323,13 @@
       </fieldset>
 
       <fieldset>
+        <legend>Voice</legend>
+        <label class="check"><input type="checkbox" name="voice.play"> Voice over LoRa (experimental)</label>
+        <p class="hint">Adds a <b>Voice</b> tab to talk with a pager or T-Deck through a USB headset plugged into the Pi. Needs a concentrator board.
+          It is not encrypted.</p>
+      </fieldset>
+
+      <fieldset>
         <legend>MQTT (map and network diagnostics)</legend>
         <label class="check"><input type="checkbox" name="mqtt.enabled"> Share what this station hears with the LoRa APRS map</label>
         <p class="hint">The details are already filled in. Tick the box and save. What this station hears, with its signal
@@ -483,7 +489,7 @@
   <button role="tab" id="t-status" aria-controls="tab-status" aria-selected="true">Status</button>
   <button role="tab" id="t-heard" aria-controls="tab-heard" aria-selected="false">Heard <span id="heard-badge" class="badge" hidden></span></button>
   <button role="tab" id="t-messages" aria-controls="tab-messages" aria-selected="false">Messages <span id="msg-badge" class="badge" hidden></span></button>
-  <button role="tab" id="t-voice" aria-controls="tab-voice" aria-selected="false">Voice</button>
+  <button role="tab" id="t-voice" aria-controls="tab-voice" aria-selected="false" hidden>Voice</button>
   <button role="tab" id="t-settings" aria-controls="tab-settings" aria-selected="false">Settings</button>
   <button role="tab" id="t-wifi" aria-controls="tab-wifi" aria-selected="false">WiFi</button>
 </nav>

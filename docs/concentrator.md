@@ -383,8 +383,8 @@ None of these exists yet, and none is promised.
 
 ## LoRa Voice (headset on the Pi)
 
-With a USB headset on the Pi and `"voice": {"play": true}` in the settings
-file, the station plays voice heard on `voice.freq_mhz` (433.200), and the
+With a USB headset on the Pi and **Settings → Voice → Voice over LoRa
+(experimental)** ticked, the station plays voice heard on `voice.freq_mhz` (433.200), and the
 web page's **Voice** tab has a hold-to-talk button that uses the headset's
 microphone. It needs `sox` and Codec2 (`libcodec2`). `voice.mode` is what the
 button sends (`2400ec`, or `3200`, `2400`, `1600`); `voice.power_dbm` is the

@@ -85,7 +85,7 @@ class CallControl:
         vc = self.configure()
         to = (to or "").strip().upper()
         if not vc["play"]:
-            return "Turn Voice calls on first."
+            return "Turn Voice over LoRa on in Settings first."
         if self.call.me == "N0CALL":
             return "Set your callsign first."
         if not voice_call_sign(to):

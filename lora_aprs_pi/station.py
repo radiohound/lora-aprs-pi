@@ -982,6 +982,7 @@ class Station:
                 "igate": dict(self.aprsis.status(), enabled=True) if self.aprsis else {
                     "enabled": cfg["igate"]["enabled"],
                     "state": "off" if not cfg["igate"]["enabled"] else "needs a callsign"},
+                "voice": cfg["voice"]["play"],
                 "ble": self._ble_status(cfg),
                 "mqtt": dict(self.mqtt.status(), enabled=True) if self.mqtt else {
                     "enabled": cfg["mqtt"]["enabled"],

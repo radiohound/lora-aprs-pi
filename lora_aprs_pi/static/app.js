@@ -83,6 +83,8 @@ function renderStatus(s) {
   if (typeof messagesStatus === "function") messagesStatus(s.messages);
   $("#callsign").textContent = s.callsign === "N0CALL" ? "LoRa APRS Pi" : s.callsign;
   $("#sim").hidden = !s.simulate;
+  $("#t-voice").hidden = !s.voice;                 // no sign of voice until it is chosen in Settings
+  if (!s.voice && !$("#tab-voice").hidden) show("status");
   const r = s.radio;
   const lamp = $("#lamp");
   const radioText = `${r.freq_mhz.toFixed(3)} MHz, SF${r.sf}, ${r.bw_khz} kHz, CR 4/${r.cr}`;
