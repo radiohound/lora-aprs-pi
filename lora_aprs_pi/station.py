@@ -9,7 +9,7 @@ import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon
+from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon, voice
 from .sx126x import airtime_s
 from .gps import Gps
 from .sx126x import RadioError
@@ -69,6 +69,7 @@ class Station:
         self.status_due = 0
         self.noise_due = 0
 
+        self.voice = None                    # plays LoRa Voice when config voice.play is set
         self.ble = None                      # Bluetooth LE TNC for a phone app, when ticked
         self.ble_limit = ax25kiss.SendLimiter()
         self.ble_refused = 0
@@ -87,6 +88,8 @@ class Station:
         self._start_igate()
         self._start_mqtt()
         self._start_ble()
+        if self.cfg["voice"]["play"]:
+            self.voice = voice.Player(self.cfg["voice"]["device"])
         self._thread = threading.Thread(target=self._loop, name="radio", daemon=True)
         self._thread.start()
 
@@ -102,6 +105,8 @@ class Station:
             self.mqtt.stop()
         if self.ble:
             self.ble.stop()
+        if self.voice:
+            self.voice.stop()
         self._close_radio()
         self.messenger.flush(force=True)
 
@@ -339,6 +344,10 @@ class Station:
     def _received(self, raw, rssi, snr, freq_offset=None, heard=None):
         """heard: what a multi-SF receiver (the SX1302) reports about how the packet came in -
         its SF, bandwidth, coding rate and channel - when that can differ from the settings."""
+        if self.voice and raw is not None and not raw.startswith(b"<\xff"):
+            on = heard["freq_mhz"] if heard else self.cfg["radio"]["freq_mhz"]
+            if abs(on - self.cfg["voice"]["freq_mhz"]) < 0.02 and self.voice.packet(raw):
+                return                              # speech, not APRS: not listed, gated or repeated
         entry = {"dir": "rx", "rssi": rssi, "snr": snr}
         if heard:
             entry.update(sf=heard["sf"], bw_khz=heard["bw_khz"], freq_mhz=round(heard["freq_mhz"], 4))

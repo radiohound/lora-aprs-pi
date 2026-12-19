@@ -71,6 +71,11 @@ DEFAULTS = {
         "password": "lora-aprs",
         "topic": "lora-aprs",
     },
+    "voice": {                        # LoRa Voice from the pager, played here (receive only); no page setting yet
+        "play": False,
+        "freq_mhz": 433.400,          # must also be ticked as an extra channel on a concentrator
+        "device": "plughw:CARD=III",
+    },
     "ble": {
         "enabled": False,             # Bluetooth LE TNC for a phone APRS app (needs the Pi's Bluetooth or a USB adapter)
         "tx": "messages",             # what the phone may have sent on the air: off | messages | any (from our call sign)
