@@ -228,10 +228,10 @@ class TestDriver(unittest.TestCase):
         radio.park(None)
         self.assertEqual(tuned(), (433.775, 12))
 
-    def test_433_mhz_uses_sx1268_pa_table(self):
+    def test_the_full_power_pa_settings_on_both_bands(self):
         radio, chip, _, _ = make_radio()
         radio.begin(SETTINGS)
-        self.assertIn([sx.SET_PA_CONFIG, 0x04, 0x06, 0x00, 0x01], chip.log)
+        self.assertEqual(chip.sent(sx.SET_PA_CONFIG)[-1], [sx.SET_PA_CONFIG, 0x04, 0x07, 0x00, 0x01])
         radio.configure(dict(SETTINGS, freq_mhz=915.0))
         self.assertEqual(chip.sent(sx.SET_PA_CONFIG)[-1], [sx.SET_PA_CONFIG, 0x04, 0x07, 0x00, 0x01])
 

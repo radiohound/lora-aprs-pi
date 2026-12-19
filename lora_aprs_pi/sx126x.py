@@ -366,10 +366,9 @@ class SX126x:
         f = freq_word(freq_hz)
         self._cmd(SET_RF_FREQUENCY, f >> 24, (f >> 16) & 0xFF, (f >> 8) & 0xFF, f & 0xFF)
 
-        # High-power PA, +22 dBm table. Below 600 MHz the chip is an SX1268 (E22-400
-        # modules), whose table uses hpMax 0x06; the SX1262 (E22-900) uses 0x07.
-        hp_max = 0x06 if freq_hz < 600_000_000 else 0x07
-        self._cmd(SET_PA_CONFIG, 0x04, hp_max, 0x00, 0x01)
+        # High-power PA, the +22 dBm settings: paDutyCycle 4 and hpMax 7, the same for the
+        # SX1268 (E22-400) and the SX1262 (E22-900). Datasheet table 13-21.
+        self._cmd(SET_PA_CONFIG, 0x04, 0x07, 0x00, 0x01)
         self.write_reg(REG_OCP, [0x38])                    # 140 mA current limit
         chip = int(max(-9, min(22, s["chip_dbm"])))
         self._cmd(SET_TX_PARAMS, chip & 0xFF, 0x04)        # 200 us ramp
