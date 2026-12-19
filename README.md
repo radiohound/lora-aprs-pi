@@ -264,8 +264,8 @@ the page. `install.sh` installs the two programs used (`codec2` and `sox`).
 
 **Boards.** A RAK2287 concentrator hears APRS and voice at once. A single-radio
 SX1262 HAT moves to the voice channel during a call or while the talk screen is
-open, and neither hears nor sends APRS meanwhile. **Voice has been tried on the
-RAK2287 only**; on single-radio HATs it is untested on real hardware.
+open, and neither hears nor sends APRS meanwhile. Voice has been tried on the
+RAK2287 and on a MeshAdv HAT; other HATs are untried.
 
 **Before you use it:** it needs an amateur licence where that frequency is an
 amateur band, your callsign is sent with every transmission, and it is not
