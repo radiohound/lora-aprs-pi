@@ -82,9 +82,11 @@ def faded(pcm, fade):
 class Speaker:
     """sox takes 8 kHz speech on its input and plays it at 48 kHz (a proper resampler, so "s" sounds survive)."""
 
+    volume = 1.0                    # the headset volume setting
+
     def __init__(self, device):
         self.proc = subprocess.Popen(["sox", "-q", "--buffer", "1024", "-t", "raw", "-r", "8000", "-e", "signed", "-b", "16",
-                                      "-c", "1", "-", "-t", "alsa", "-r", "48000", device], stdin=subprocess.PIPE)
+                                      "-c", "1", "-", "-t", "alsa", "-r", "48000", device, "vol", str(self.volume)], stdin=subprocess.PIPE)
 
     def write(self, pcm):
         self.proc.stdin.write(pcm)
@@ -117,7 +119,8 @@ class Player:
         ec = voicefec.unpack(raw)                       # its bytes are scrambled, so this is tried first
         if ec is None and (not crc_good or not K_CFG <= raw[0] >> 4 <= 6):
             return False
-        self.heard_at = time.monotonic()
+        if ec or raw[0] >> 4 in (K_CFG, K_VOICE):       # hello, goodbye and reports are not somebody talking
+            self.heard_at = time.monotonic()
         try:
             self.queue.put_nowait((bytes(raw), ec, crc_good))
         except queue.Full:

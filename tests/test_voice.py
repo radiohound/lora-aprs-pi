@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from lora_aprs_pi import talk, voice, voicefec
+from lora_aprs_pi import talk, voice, voicefec, voicelink
 from lora_aprs_pi.station import Station
 
 log = []
@@ -111,7 +111,7 @@ class TalkTest(unittest.TestCase):
         out = said("3200")
         self.assertEqual([len(p) for p in out[1:-1]], [3 + 64 + 2, 3 + 64 + 2 + 1])
         self.assertEqual(out[1][3:11], b"\x5a" * 8)
-        self.assertEqual(out[1][67:69], talk.pack_call("K6ATV-1")[:2])
+        self.assertEqual(out[1][67:69], voicelink.pack_call("K6ATV-1")[:2])
 
     def test_stops_when_the_page_goes_quiet(self):
         now = [0.0]

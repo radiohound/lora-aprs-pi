@@ -69,7 +69,7 @@ def unpack(raw):
         for j, k in enumerate(FREE):
             f[k] = q[208 + 36 * z + j]
         frames.append(bytes(sum(f[8 * b + i] << (7 - i) for i in range(8)) for b in range(6)))
-    return {"seq": seq, "frames": frames, "ok": ok, "header_fixed": d0 + d1, "avg_dist": total / 8.0}
+    return {"seq": seq, "slow": bytes([bits(48, 8), bits(56, 8)]), "frames": frames, "ok": ok, "header_fixed": d0 + d1, "avg_dist": total / 8.0}
 
 
 def fields(frame):

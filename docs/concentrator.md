@@ -396,3 +396,13 @@ radio chip's power while talking (10).
   reaching the Pi, or after 30 s.
 - While talking the station sends and hears nothing else.
 - With no settings password, anyone who can open the page can transmit.
+
+### Calls
+
+The Voice tab calls a station the way the pager and T-Deck do, and can be
+called by them: **Voice calls** on at both ends, and the two hearing each other
+directly on the APRS channel (the call is set up with short messages that don't
+show in Messages). Settings are on the same tab. During a call the station still
+hears and gates APRS, but holds its own beacons, status, digipeating and
+ordinary messages until the call ends. The pager's "backup copy of speech" is
+not offered.

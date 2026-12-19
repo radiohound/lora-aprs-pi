@@ -45,6 +45,8 @@ NO_ACK_ADDRESSES = GROUP_ADDRESSES
 RETRY_S = (30, 60, 120, 240, 480, 960)
 MAX_TRIES = len(RETRY_S)           # transmissions of one message
 BUSY_RETRY_S = 30                  # the channel was busy: try again this soon, without using up a try
+CONTROL_RETRY_S = 9                # voice call messages: tried again this often, CONTROL_TRIES times, never kept
+CONTROL_TRIES = 4
 MSG_GAP_S = 3.0                    # never two of our messages closer than this
 ACK_SPACING_S = 30                 # acks of the same message at least this far apart (digipeaters suppress duplicates for 30 s)
 DUP_WINDOW_S = 20 * 60             # the same sender, number and text inside this window is the same message
@@ -118,6 +120,9 @@ class Messenger:
         self.next_number = 1
         self.next_group = 1
         self._ackq = []                          # acks waiting to go out
+        self.control = []                        # voice call messages: sent and acked like any other, never shown or saved
+        self.control_hook = None                 # hook(sender, text) -> True when it was a voice call message
+        self._control_seen = {}                  # (sender, number, text) -> when, so a retry does not ring twice
         self._acked_at = {}                      # (sender, mm) -> when we last acked it
         self._not_before = 0.0
         self._trash = {}                         # undo token -> {"time", "messages", "bulletins"}
@@ -191,6 +196,9 @@ class Messenger:
         via = "digipeater" if "*" in path else "direct"
         to = got["addressee"]
         with self.lock:
+            if to == me and got["kind"] == "message" and self.control_hook and got["text"].upper().startswith("VOICE"):
+                if self._got_control(src, got, now):
+                    return
             if to == me:
                 if got["kind"] in ("ack", "rej") and self._got_ack(src, got, now):
                     pass
@@ -211,12 +219,45 @@ class Messenger:
     def _got_ack(self, src, got, now):
         """An ack or rej from src for one of our messages (also the AA of a reply-ack)."""
         want = "acked" if got["kind"] == "ack" else "rejected"
+        for c in self.control:
+            if c["to"] == src and c["number"] == got["mm"]:
+                c["state"] = want
+                self.control.remove(c)
+                return True
         for m in reversed(self.messages):
             if m["dir"] == "out" and m["conv"] == src and m.get("number") == got["mm"] and m["state"] in ACTIVE + ("failed",):
                 m["state"] = want
                 m["done"] = now
                 return True
         return False
+
+    def _got_control(self, src, got, now):
+        key = (src, got["mm"], got["text"])
+        again = got["mm"] is not None and now - self._control_seen.get(key, -1e9) < 60
+        if not again and not self.control_hook(src, got["text"]):
+            return False
+        self._control_seen[key] = now
+        if got["aa"]:
+            self._got_ack(src, {"kind": "ack", "mm": got["aa"]}, now)
+        if got["number"] is not None and not any(a["key"] == (src, got["mm"]) for a in self._ackq):
+            self._ackq.append({"key": (src, got["mm"]), "to": src, "text": "ack" + got["number"], "due": now, "tries": 0,
+                               "direct": True})
+        return True
+
+    def send_control(self, to, text, now=None):
+        """A voice call message. Its "state" becomes acked, rejected or failed."""
+        now = self.clock() if now is None else now
+        with self.lock:
+            number = str(self.next_number)
+            self.next_number = self.next_number % 99999 + 1
+            c = {"to": to.upper(), "text": text, "number": number, "state": "queued", "tries": 0, "next_try": now}
+            self.control.append(c)
+        return c
+
+    def drop_control(self, c):
+        with self.lock:
+            if c in self.control:
+                self.control.remove(c)
 
     def _got_message(self, src, got, now, rssi, snr, via, path):
         mm = got["mm"]
@@ -340,14 +381,26 @@ class Messenger:
                 m["state"], m["done"] = "failed", now
                 self._touch()
 
-    def next_tx(self, now=None):
+    def next_tx(self, now=None, control_only=False):
         """The next thing to put on the air, or None: {"kind": "ack"|"msg", "to", "info", ...}. One thing at a time; acks go first."""
         now = self.clock() if now is None else now
         with self.lock:
             self._expire(now)
             for a in self._ackq:
                 if a["due"] <= now:
-                    return {"kind": "ack", "to": a["to"], "info": build_info(a["to"], a["text"]), "ref": a}
+                    return {"kind": "ack", "to": a["to"], "info": build_info(a["to"], a["text"]), "ref": a,
+                            "direct": a.get("direct", False)}
+            for c in list(self.control):
+                if c["next_try"] > now:
+                    continue
+                if c["tries"] >= CONTROL_TRIES:
+                    c["state"] = "failed"
+                    self.control.remove(c)
+                    continue
+                return {"kind": "control", "to": c["to"], "info": build_info(c["to"], c["text"], c["number"]), "ref": c,
+                        "direct": True}
+            if control_only:
+                return None
             if now < self._not_before:
                 return None
             # A message already sent and waiting for its ack keeps its own retry schedule and never holds up a
@@ -375,6 +428,10 @@ class Messenger:
             if item["kind"] == "ack":
                 self._ackq = [a for a in self._ackq if a is not ref]
                 self._acked_at[ref["key"]] = now
+                return
+            if item["kind"] == "control":
+                ref["tries"] += 1
+                ref["state"], ref["next_try"] = "sending", now + CONTROL_RETRY_S
                 return
             ref["tries"] += 1
             ref["last_try"] = now

@@ -6,7 +6,7 @@ import math
 import os
 import re
 
-from . import hardware
+from . import hardware, voicecall
 from .sx126x import RadioError
 from .sx1302 import MIN_SPACING_HZ, channel_plan, extra_range_mhz
 
@@ -71,11 +71,16 @@ DEFAULTS = {
         "password": "lora-aprs",
         "topic": "lora-aprs",
     },
-    "voice": {                        # LoRa Voice from the pager, played here (receive only); no page setting yet
+    "voice": {                        # LoRa Voice (a headset on the Pi), set on the page's Voice tab
         "play": False,
-        "freq_mhz": 433.200,          # must also be ticked as an extra channel on a concentrator
+        "freq_mhz": 433.200,          # the voice channel; the concentrator listens there while voice is on
         "device": "plughw:CARD=III",
-        "mode": "2400ec",             # what the talk button sends: 3200 | 2400 | 2400ec | 1600
+        "mode": "2400ec",             # what we send: 3200 | 2400 | 2400ec | 1600
+        "sf": 7,                      # 5 to 8
+        "mic_gain": "normal",         # low | normal | high
+        "volume": 100,                # headset, percent
+        "ring": True,                 # beeps in the headset when called
+        "auto_answer": False,         # answer by itself, only calls from our own callsign
         "power_dbm": 10,              # from the radio chip, never above the station's own power
     },
     "ble": {
@@ -434,20 +439,55 @@ def check(cfg):
         errs["wifi.hotspot_ssid"] = "1 to 32 characters"
     if not 8 <= len(str(wf["hotspot_password"])) <= 63:
         errs["wifi.hotspot_password"] = "8 to 63 characters"
+    _check_voice(cfg["voice"], errs)
     return errs
+
+
+def _check_voice(vc, errs):
+    for key in ("play", "ring", "auto_answer"):
+        vc[key] = bool(vc[key])
+    try:
+        vc["freq_mhz"] = round(float(vc["freq_mhz"]), 3)
+        if not 420.0 <= vc["freq_mhz"] <= 450.0:
+            raise ValueError
+    except (TypeError, ValueError):
+        errs["voice.freq_mhz"] = "Choose a voice channel"
+    for key, lo, hi in (("sf", 5, 8), ("power_dbm", -9, 22), ("volume", 0, 100)):
+        try:
+            vc[key] = int(vc[key])
+            if not lo <= vc[key] <= hi:
+                raise ValueError
+        except (TypeError, ValueError):
+            errs["voice." + key] = f"{lo} to {hi}"
+    if vc["mic_gain"] not in ("low", "normal", "high"):
+        errs["voice.mic_gain"] = "low, normal or high"
+    if "voice.sf" not in errs and not voicecall.keeps_up(vc["sf"], vc["mode"]):
+        errs["voice.sf"] = (f"SF{vc['sf']} is too slow for this speech setting: "
+                            "2400 EC, 2400 and 3200 go up to SF7, 1600 up to SF8")
 
 
 def radio_settings(cfg):
     """What the radio driver needs, with the chip power worked out for the board."""
     rd = cfg["radio"]
     prof = hardware.resolve(rd)
-    return prof, {
+    settings = {
         "freq_mhz": rd["freq_mhz"], "sf": rd["sf"], "bw_khz": rd["bw_khz"], "cr": rd["cr"],
         "preamble": PREAMBLE, "sync_word": SYNC_WORD,
         "chip_dbm": hardware.chip_power(rd["power_dbm"], prof),
         "rx_extra_mhz": [r["mhz"] for r in rd.get("rx_channels") or []
                          if isinstance(r, dict) and r.get("on") and r.get("mhz") is not None],
     }
+    vc = cfg.get("voice") or {}
+    if vc.get("play") and hardware.is_concentrator(prof):
+        listen_also(settings, vc["freq_mhz"])
+    return prof, settings
+
+
+def listen_also(settings, mhz):
+    """One more channel for the concentrator, unless it is there already."""
+    have = [settings["freq_mhz"]] + settings["rx_extra_mhz"]
+    if not any(abs(float(f) - mhz) < 0.001 for f in have):
+        settings["rx_extra_mhz"].append(mhz)
 
 
 def public(cfg):

@@ -1,0 +1,176 @@
+"""Two stations call each other over a pretend radio: the whole call, on their real radio loops."""
+
+import json
+import os
+import queue
+import tempfile
+import time
+import unittest
+
+from lora_aprs_pi import sim_radio, talk, voice, voicecall
+from lora_aprs_pi.station import Station
+
+AIR = []                                    # every radio on the air
+
+
+class LinkedRadio(sim_radio.SimRadio):
+    def __init__(self, prof):
+        super().__init__(prof)
+        self.inbox = queue.Queue()
+        AIR.append(self)
+
+    def poll(self):
+        try:
+            return self.inbox.get_nowait()
+        except queue.Empty:
+            return None
+
+    def transmit(self, payload, chip_dbm=None, sf=None, freq_mhz=None):
+        freq = freq_mhz or float(self.settings["freq_mhz"])
+        heard = {"sf": sf or int(self.settings["sf"]), "bw_khz": 125, "cr": 5, "freq_mhz": freq}
+        self.sent.append(bytes(payload))
+        time.sleep(0.02)
+        for other in AIR:
+            if other is not self:
+                other.inbox.put((bytes(payload), -70.0, 9.0, 0, heard))
+        return 0.02
+
+
+class Mic:
+    def __init__(self, *a):
+        pass
+
+    def read(self, n):
+        time.sleep(n / 16000)
+        return bytes(n)
+
+    def close(self):
+        pass
+
+
+class Codec:
+    samples = 160
+
+    def __init__(self, mode):
+        self.size = 6 if mode == 1 else 8
+
+    def encode(self, pcm):
+        return b"\x11" * self.size
+
+    def decode(self, frame):
+        return bytes(320)
+
+    def close(self):
+        pass
+
+
+class Speaker:
+    volume = 1.0
+
+    def __init__(self, device):
+        pass
+
+    def write(self, pcm):
+        pass
+
+    def close(self):
+        pass
+
+
+def wait(what, seconds=25):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        if what():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+class TwoStations(unittest.TestCase):
+    def setUp(self):
+        AIR.clear()
+        saved = (sim_radio.SimRadio, talk.Talker.__init__.__defaults__, voice.Player.__init__.__defaults__, voice.Speaker)
+        sim_radio.SimRadio = LinkedRadio
+        defaults = list(saved[1])
+        defaults[0:3] = [Mic, Codec, time.monotonic]
+        talk.Talker.__init__.__defaults__ = tuple(defaults)
+        voice.Player.__init__.__defaults__ = (Codec, Speaker, lambda: None)
+        voice.Speaker = Speaker
+
+        def restore():
+            sim_radio.SimRadio, talk.Talker.__init__.__defaults__, voice.Player.__init__.__defaults__, voice.Speaker = saved
+        self.addCleanup(restore)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.stations = []
+        for call in ("K6ATV-1", "K6ATV-4"):
+            os.mkdir(os.path.join(folder.name, call))
+            path = os.path.join(folder.name, call, "config.json")
+            with open(path, "w") as f:
+                json.dump({"station": {"callsign": call}, "voice": {"play": True, "ring": False},
+                           "beacon": {"enabled": False}}, f)
+            station = Station(path, simulate=True)
+            station.start()
+            self.addCleanup(station.stop)
+            self.stations.append(station)
+        self.assertTrue(wait(lambda: all(s.radio for s in self.stations)))
+
+    def test_a_whole_call(self):
+        a, b = self.stations
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: b.calls.state() == voicecall.RINGING), "never rang")
+        self.assertEqual(b.calls.call.peer, "K6ATV-1")
+        b.calls.answer()
+        self.assertTrue(wait(lambda: a.calls.state() == b.calls.state() == voicecall.IN_CALL), (a.calls.state(), b.calls.state()))
+        self.assertTrue(wait(lambda: a.calls.call.peer_heard and b.calls.call.peer_heard), "no hello")
+        ident, why = a.talk_start()
+        self.assertIsNone(why)
+        for _ in range(5):
+            time.sleep(0.3)
+            a.talk_keep(ident)
+        a.talk_stop(ident)
+        self.assertTrue(wait(lambda: a.voice_status()["call"]["report"]), "no report")
+        report = a.voice_status()["call"]["report"]
+        self.assertEqual(report["got"], report["total"])
+        self.assertGreater(report["got"], 5)
+        b.calls.end()
+        self.assertTrue(wait(lambda: a.calls.state() == b.calls.state() == voicecall.IDLE), "did not hang up")
+        self.assertEqual(a.calls.call.reason, "Call ended")
+        for s in self.stations:                                   # nothing of it shows in Messages
+            self.assertEqual(s.messenger.messages, [])
+
+    def test_a_lost_hello(self):
+        a, b = self.stations
+        radio, send = a.radio, a.radio.transmit
+        lost = []
+
+        def transmit(payload, *args, **kw):
+            if payload[0] == 0x60 and not lost:               # a's first hello never arrives
+                lost.append(payload)
+                return 0.02
+            return send(payload, *args, **kw)
+        radio.transmit = transmit
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: b.calls.state() == voicecall.RINGING))
+        b.calls.answer()
+        self.assertTrue(wait(lambda: a.calls.call.peer_heard and b.calls.call.peer_heard, 10), "no hello")
+        self.assertTrue(lost)
+
+    def test_declined(self):
+        a, b = self.stations
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: b.calls.state() == voicecall.RINGING))
+        b.calls.decline()
+        self.assertTrue(wait(lambda: a.calls.state() == voicecall.IDLE))
+        self.assertEqual(a.calls.call.reason, "Declined")
+
+    def test_the_pagers_message_words(self):
+        kind, params, _ = voicecall.parse("VOICE? 433.200 SF7 2401")
+        self.assertEqual((kind, params.text()), ("request", "433.200 SF7 2401"))
+        self.assertIsNone(voicecall.parse("VOICE? 433.200 SF9 3200")[1])
+        self.assertEqual(voicecall.parse("voice no busy"), ("decline", None, "busy"))
+        self.assertIsNone(voicecall.parse("Voices carry"))
+
+
+if __name__ == "__main__":
+    unittest.main()

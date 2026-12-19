@@ -10,7 +10,8 @@ import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon, talk, voice
+from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, smartbeacon, talk, voice, voicecall
+from . import callctl
 from .sx126x import airtime_s
 from .gps import Gps
 from .sx126x import RadioError
@@ -64,6 +65,9 @@ class Station:
         self.digi_jobs = []                  # repeats waiting for their moment
         state_dir = os.path.dirname(os.path.abspath(cfg_path))
         self.messenger = messages.Messenger(os.path.join(state_dir, "messages.json"), self._my_call, self._heard_info)
+        self.calls = callctl.CallControl(self)
+        self.messenger.control_hook = self.calls.on_control
+        self.radio_channels = []             # what the radio was last told to listen on
         self.is_position_due = time.time() + FIRST_BEACON_DELAY_S
         self.mqtt = None                     # MQTT connection to the collector, when ticked
         self.events = None                   # the event lines and counts it sends
@@ -92,6 +96,7 @@ class Station:
         self._start_mqtt()
         self._start_ble()
         if self.cfg["voice"]["play"]:
+            voice.Speaker.volume = self.cfg["voice"]["volume"] / 100
             self.voice = voice.Player(self.cfg["voice"]["device"])
         self._thread = threading.Thread(target=self._loop, name="radio", daemon=True)
         self._thread.start()
@@ -108,6 +113,7 @@ class Station:
             self.mqtt.stop()
         if self.ble:
             self.ble.stop()
+        self.calls.stop()
         if self.voice:
             self.voice.stop()
         self._close_radio()
@@ -265,13 +271,16 @@ class Station:
         else:
             from .sx126x import SX126x
             radio = SX126x(prof)
+        call = self.calls.params()
+        if call:
+            config.listen_also(settings, call.mhz)
         try:
             radio.begin(settings)
             radio.start_rx()
         except Exception:
             radio.close()
             raise
-        self.radio = radio
+        self.radio, self.radio_channels = radio, sorted(settings["rx_extra_mhz"])
         # settings saved while this one was starting: the result to show is the next one's
         self.radio_state = "starting" if self.radio_dirty else "ok"
         self.radio_error = None
@@ -287,8 +296,25 @@ class Station:
 
     # ---- talking (the web page's button) ----
 
+    def chip_dbm(self):
+        with self.lock:
+            return config.radio_settings(self.cfg)[1]["chip_dbm"]
+
+    def voice_channel_changed(self):
+        """A call began or ended: restart the radio if it has to listen somewhere else."""
+        with self.lock:
+            prof, settings = config.radio_settings(self.cfg)
+        if not hardware.is_concentrator(prof):
+            return                                  # one channel at a time: it is tuned per packet
+        call = self.calls.params()
+        if call:
+            config.listen_also(settings, call.mhz)
+        if sorted(settings["rx_extra_mhz"]) != self.radio_channels:
+            self.radio_dirty = True
+
     def talk_start(self):
         """(id, None) when a transmission began, else (None, why not)."""
+        state, call_params = self.calls.state(), self.calls.params()
         with self.lock:
             cfg = copy.deepcopy(self.cfg)
             call, vc = cfg["station"]["callsign"], cfg["voice"]
@@ -301,6 +327,8 @@ class Station:
                 return None, "The radio isn't working."
             if not (self.simulate or hardware.is_concentrator(prof)):
                 return None, "Talking needs a concentrator board for now."
+            if state not in (voicecall.IDLE, voicecall.IN_CALL):
+                return None, "Wait for the call to be answered."
             if vc["mode"] not in talk.MODE_NUMBERS:
                 return None, "voice.mode in the settings file isn't 3200, 2400, 2400ec or 1600."
             if self.talker:
@@ -308,7 +336,13 @@ class Station:
             if self.voice and self.voice.hearing():
                 return None, "Someone else is talking."
             self._talk_number += 1
-            self.talker = talk.Talker(call, vc["mode"], vc["device"], self._talk_number)
+            sf, freq, mode, extra = vc["sf"], vc["freq_mhz"], vc["mode"], {}
+            if state == voicecall.IN_CALL:
+                sf, freq, mode = call_params.sf, call_params.mhz, call_params.mode
+                here = self._our_position()
+                extra = {"peer": self.calls.call.peer, "position": here and here[:2], "heard": self.calls.heard_them}
+            self.talker = talk.Talker(call, mode, vc["device"], self._talk_number, sf=sf, freq_mhz=freq,
+                                      gain=vc["mic_gain"], **extra)
             return self.talker.ident, None
 
     def talk_keep(self, ident):
@@ -325,8 +359,19 @@ class Station:
 
     def voice_status(self):
         with self.lock:
-            vc = self.cfg["voice"]
-            out = {"enabled": vc["play"], "freq_mhz": vc["freq_mhz"], "sf": talk.SF, "mode": vc["mode"]}
+            vc = dict(self.cfg["voice"])
+            here = self._our_position()
+            stations, seen = [], {self.cfg["station"]["callsign"]}
+            for e in self.heard:                    # newest first
+                who = (e.get("source") or "").upper()
+                if e.get("dir") == "rx" and who not in seen and callctl.voice_call_sign(who):
+                    seen.add(who)
+                    stations.append({"call": who, "time": e["time"], "rssi": e.get("rssi"), "distance_km": e.get("distance_km")})
+                    if len(stations) == 6:
+                        break
+        del vc["device"]
+        out = {"enabled": vc["play"], "freq_mhz": vc["freq_mhz"], "sf": vc["sf"], "mode": vc["mode"], "settings": vc,
+               "stations": stations, "call": self.calls.status(here[:2] if here else None)}
         t, v = self.talker, self.voice
         if not out["enabled"]:
             out["state"] = "off"
@@ -345,7 +390,7 @@ class Station:
             vc = dict(self.cfg["voice"])
             _, settings = config.radio_settings(self.cfg)
         power = min(vc["power_dbm"], settings["chip_dbm"])
-        log.info("talking on %.3f MHz", vc["freq_mhz"])
+        log.info("talking on %.3f MHz", talker.freq_mhz)
         talker.start()
         try:
             while not self._stop.is_set():
@@ -355,10 +400,11 @@ class Station:
                     break
                 if packet is None:
                     break
-                self.radio.transmit(packet, power, sf=talk.SF, freq_mhz=vc["freq_mhz"])
+                self.radio.transmit(packet, power, sf=talker.sf, freq_mhz=talker.freq_mhz)
         finally:
             talker.release()
             self.talker = None
+            self.calls.talked()
 
     def _loop(self):
         while not self._stop.is_set():
@@ -372,6 +418,9 @@ class Station:
                     self._close_radio()
                     self._open_radio()
 
+                self.calls.tick()
+                if self.radio_dirty:
+                    continue
                 if self.talker:
                     self._talk(self.talker)
 
@@ -382,14 +431,18 @@ class Station:
                     except Exception:                 # a strange packet must never take the radio down
                         log.exception("could not process a received packet")
 
-                if self.beacon_now_flag.is_set():
+                quiet = self.calls.state() != voicecall.IDLE        # a voice call: our own packets wait
+                if quiet:
+                    pass
+                elif self.beacon_now_flag.is_set():
                     self.beacon_now_flag.clear()
                     self._beacon(manual=True)
                 elif self._beacon_wanted():
                     self._beacon(manual=False)
-                if time.time() >= self.aprs_status_due:
-                    self._status()
-                self._run_digi_jobs()
+                if not quiet:
+                    if time.time() >= self.aprs_status_due:
+                        self._status()
+                    self._run_digi_jobs()
                 self._messages_tick()
                 self._ble_tick()
                 conn = self.aprsis
@@ -428,7 +481,10 @@ class Station:
         speech = raw if raw is not None else (heard or {}).get("damaged")     # a damaged 2400 EC packet can be repaired
         if self.voice and speech and not speech.startswith(b"<\xff"):
             on = heard["freq_mhz"] if heard else self.cfg["radio"]["freq_mhz"]
-            if abs(on - self.cfg["voice"]["freq_mhz"]) < 0.02 and self.voice.packet(speech, raw is not None):
+            call = self.calls.params()
+            freq = call.mhz if call else self.cfg["voice"]["freq_mhz"]
+            if abs(on - freq) < 0.02 and self.voice.packet(speech, raw is not None):
+                self.calls.voice_rx(speech, rssi, snr, raw is not None)
                 return                              # speech, not APRS: not listed, gated or repeated
         entry = {"dir": "rx", "rssi": rssi, "snr": snr}
         if heard:
@@ -507,6 +563,9 @@ class Station:
             return
         call = self.cfg["station"]["callsign"]
         if call == "N0CALL":
+            return
+        if self.calls.state() != voicecall.IDLE:
+            entry["not_repeated"] = "in a voice call"
             return
         new_tnc2, reason = digi.decide(tnc2, call, mode)
         if new_tnc2 is None:
@@ -684,7 +743,7 @@ class Station:
         plain text: nothing here is hidden in any way."""
         m = self.messenger
         now = time.time()
-        item = m.next_tx(now)
+        item = m.next_tx(now, control_only=self.calls.state() == voicecall.IN_CALL)
         if item is None:
             m.flush()
             return
@@ -694,7 +753,7 @@ class Station:
         if call == "N0CALL" or self.radio is None:
             m.tx_failed(item, now, hold=60)
             return
-        tnc2 = aprs.build(call, cfg["beacon"]["path"], item["info"])
+        tnc2 = aprs.build(call, "" if item.get("direct") else cfg["beacon"]["path"], item["info"])     # call messages go direct
         try:
             frame = frames.encode(tnc2)
         except ValueError as exc:
@@ -710,6 +769,8 @@ class Station:
         self._remember({"dir": "tx", "format": "standard", "bytes": len(frame), "text": tnc2.decode(), "error": None, "source": call,
                         "airtime_ms": round(on_air * 1000), "type": "message", "comment": item["info"][11:], "addressee": item["to"]})
         m.tx_done(item, time.time())
+        if item["kind"] == "ack":
+            self.calls.ack_sent(item["to"])
         log.info("TX %s, %d bytes, %d ms: %s", item["kind"], len(frame), on_air * 1000, tnc2.decode())
 
     def _radio_for(self, call):
@@ -796,6 +857,8 @@ class Station:
         if not mq.get("password"):
             mq.pop("password", None)                 # empty box: keep the saved password
 
+        if isinstance(changes.get("voice"), dict):
+            changes["voice"].pop("device", None)     # a device name is for the settings file only
         with self.lock:
             old = self.cfg
             new, errs = config.update(old, changes)
@@ -816,6 +879,15 @@ class Station:
                 self.aprs_status_due = min(self.aprs_status_due, time.time() + STATUS_AFTER_BEACON_S)
             if new["beacon"]["interval_min"] != old["beacon"]["interval_min"]:
                 self.beacon_due = min(self.beacon_due, time.time() + new["beacon"]["interval_min"] * 60)
+        if new["voice"] != old["voice"]:
+            voice.Speaker.volume = new["voice"]["volume"] / 100
+            if new["voice"]["play"] and not self.voice:
+                self.voice = voice.Player(new["voice"]["device"])
+            elif self.voice and not new["voice"]["play"]:
+                self.calls.end()
+                player, self.voice = self.voice, None
+                player.stop()
+            self.voice_channel_changed()
         if new["gps"] != old["gps"]:
             self._start_gps()
         if new["igate"] != old["igate"] or new["station"] != old["station"]:

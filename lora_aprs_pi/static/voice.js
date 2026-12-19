@@ -1,22 +1,105 @@
-// The Voice tab: hold the button to talk through the headset on the Pi.
+// The Voice tab: call a station, answer a call, hold the button to talk through the headset on the Pi.
 "use strict";
 
 (() => {
-  const button = $("#v-ptt");
+  const button = $("#v-ptt"), form = $("#v-settings");
   let held = false, id = null, beat = null;
+  let page = "home";            // home | talk | settings, when there is no call
+  let data = null, listed = "", said = "";
 
-  function show(v) {
-    const talking = v.state === "talking", hearing = v.state === "hearing";
-    $("#v-channel").textContent = `${v.freq_mhz.toFixed(3)} MHz · SF${v.sf} · ${v.mode === "2400ec" ? "2400 EC" : v.mode}`;
-    $("#v-who").textContent = talking ? "You're on the air" : hearing ? (v.who || "Someone") : "\u00a0";
-    $("#v-sub").textContent = talking ? `${v.left_s} s left` : v.state === "off" ? "Voice is off on this station."
-      : !hearing && v.who ? `Last heard: ${v.who}` : "\u00a0";
-    if (!held) button.textContent = hearing ? "Listen" : "Hold to talk";
-    button.disabled = !held && (v.state !== "ready");
-    button.classList.toggle("tx", talking);
-    $("#v-note").textContent = talking ? "Stops by itself if this page loses the Pi."
-      : hearing ? "The button waits until they finish." : "Talks through the headset on the Pi.";
+  const compass = (deg) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round((deg || 0) / 45) % 8];
+  const modeName = (m) => m === "2400ec" ? "2400 EC" : m;
+  const post = (path, body) => api(path, body).then(poll).catch((e) => { $("#v-note").textContent = e.message; });
+
+  function view() {
+    const c = data.call.state;
+    return c === "ringing" ? "ringing" : c === "incall" ? "incall" : c !== "idle" ? "calling" : page;
   }
+
+  function stationList() {
+    const key = JSON.stringify(data.stations.map((s) => [s.call, Math.round(s.time / 60)])) + data.enabled;
+    if (key === listed) return;                // not rebuilt under a finger
+    listed = key;
+    $("#v-stations").replaceChildren(...data.stations.map((s) => {
+      const row = el("div", "v-st"), text = el("div");
+      text.append(el("b", "", s.call), el("small", "", [ago(s.time), s.rssi == null ? null : `${Math.round(s.rssi)} dBm`,
+        s.distance_km == null ? null : `${s.distance_km} km`].filter(Boolean).join(" · ")));
+      const go = el("button", "primary", "Call");
+      go.type = "button";
+      go.disabled = !data.enabled;
+      go.addEventListener("click", () => post("/api/voice/call", { to: s.call }));
+      row.append(text, go);
+      return row;
+    }));
+    if (!data.stations.length) $("#v-stations").append(el("p", "hint", "No stations heard yet."));
+  }
+
+  function show() {
+    const v = view(), c = data.call;
+    for (const e of $("#tab-voice").querySelectorAll("[data-in]")) e.hidden = !e.dataset.in.split(" ").includes(v);
+    const talking = data.state === "talking", hearing = data.state === "hearing";
+    const inCall = v === "incall" || v === "calling" || v === "ringing";
+    const freq = inCall ? c.freq_mhz : data.freq_mhz, sf = inCall ? c.sf : data.sf, mode = inCall ? c.mode : data.mode;
+    $("#v-channel").textContent = v === "settings" ? "Voice settings" : `${freq.toFixed(3)} MHz · SF${sf} · ${modeName(mode)}`;
+    let who = "\u00a0", sub = "\u00a0", note = "\u00a0";
+    if (v === "ringing") { who = c.peer; sub = "is calling you"; note = `${c.left_s} s`; }
+    else if (v === "calling") { who = c.peer; sub = c.state === "calling" ? `Calling… ${c.left_s} s` : "Connecting…"; }
+    else if (v === "incall") {
+      who = c.peer;
+      sub = talking ? `You're on the air · ${data.left_s} s left` : [c.receiving || hearing ? "is talking" : c.peer_heard ? null : "Waiting to hear them…",
+        c.distance_km == null ? null : `${c.distance_km} km ${compass(c.bearing)}`,
+        c.heard_us_rssi == null ? null : `heard you ${c.heard_us_rssi} dBm`].filter(Boolean).join(" · ") || "\u00a0";
+      if (c.report) note = `${c.peer} heard ${c.report.got} of ${c.report.total}, margin ${c.report.margin >= 0 ? "+" : ""}${c.report.margin} dB`;
+    } else if (v === "talk") {
+      who = talking ? "You're on the air" : hearing ? (data.who || "Someone") : "\u00a0";
+      sub = talking ? `${data.left_s} s left` : !hearing && data.who ? `Last heard: ${data.who}` : "\u00a0";
+      note = !data.enabled ? "Turn Voice calls on in Voice settings." : "Everyone monitoring the channel hears you.";
+    } else if (v === "home") {
+      sub = !data.enabled ? "Voice calls are off: turn them on in Voice settings." : c.reason || "\u00a0";
+    }
+    $("#v-who").textContent = who;
+    $("#v-sub").textContent = sub;
+    for (const e of [$("#v-who"), $("#v-sub"), $("#v-note")]) e.hidden = (v === "home" || v === "settings") && e.textContent.trim() === "";
+    if (note !== said) { said = note; $("#v-note").textContent = note; }     // an error stays until something new is said
+    if (!held) button.textContent = hearing ? "Listen" : "Hold to talk";
+    button.disabled = !held && data.state !== "ready";
+    button.classList.toggle("tx", talking);
+    stationList();
+  }
+
+  async function poll() {
+    try { data = await api("/api/voice"); } catch (e) { button.disabled = !held; return; }
+    if (data.call.state === "ringing" && $("#tab-voice").hidden) window.show("voice");     // someone is calling
+    if (!$("#tab-voice").hidden) show();
+  }
+
+  function fill() {
+    for (const e of form.querySelectorAll("select")) {
+      const v = String(data.settings[e.name]);
+      if (![...e.options].some((o) => o.value === v)) e.add(new Option(v, v));      // set by hand in the file
+      e.value = v;
+    }
+    $("#v-save-msg").textContent = "";
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const voice = {};
+    for (const s of form.querySelectorAll("select")) voice[s.name] = s.value === "true" ? true : s.value === "false" ? false : s.value;
+    try {
+      const r = await api("/api/settings", { voice });
+      const problems = Object.values(r.errors || {});
+      $("#v-save-msg").textContent = problems.length ? problems.join(" ") : "Saved.";
+      poll();
+    } catch (err) { $("#v-save-msg").textContent = err.message; }
+  });
+  $("#v-to-talk").addEventListener("click", () => { page = "talk"; show(); });
+  $("#v-to-settings").addEventListener("click", () => { page = "settings"; fill(); show(); });
+  $("#v-back").addEventListener("click", () => { stop(); page = "home"; show(); });
+  $("#v-answer").addEventListener("click", () => post("/api/voice/answer", {}));
+  $("#v-decline").addEventListener("click", () => post("/api/voice/decline", {}));
+  $("#v-end").addEventListener("click", () => { stop(); post("/api/voice/end", {}); });
+  $("#v-other").addEventListener("submit", (e) => { e.preventDefault(); post("/api/voice/call", { to: $("#v-other-call").value }); });
 
   function stop() {
     if (!held) return;
@@ -53,8 +136,9 @@
   window.addEventListener("blur", stop);
   document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
 
-  setInterval(async () => {
-    if ($("#tab-voice").hidden || document.hidden) return;
-    try { show(await api("/api/voice")); } catch (e) { button.disabled = !held; }
+  let turn = 0;
+  setInterval(() => {                              // often on the Voice tab, now and then elsewhere to notice a call
+    turn += 1;
+    if (!document.hidden && (!$("#tab-voice").hidden || turn % 4 === 0)) poll();
   }, 500);
 })();

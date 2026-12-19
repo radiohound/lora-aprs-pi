@@ -15,39 +15,25 @@ import subprocess
 import threading
 import time
 
-from . import voice, voicefec
+from . import voice, voicefec, voicelink
 
 log = logging.getLogger("talk")
 
-SF = 7
 MAX_S = 30.0
 DEAD_S = 1.5
 MODE_NUMBERS = {"3200": 0, "2400": 1, "1600": 3, "2400ec": 4}
-SLOW_CYCLE = 10
+SLOW_CYCLE = voicelink.SLOW_CYCLE
 EOT = b"\x04"
-_ALPHABET = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/."
-
-
-def pack_call(call):
-    """Up to 9 characters as 6 bytes, base 40 (the pager's slow data)."""
-    value = 0
-    for c in reversed(call.upper()[:9]):
-        value = value * 40 + max(_ALPHABET.find(c), 0)
-    return value.to_bytes(6, "little")
-
-
-def slow_block(call):
-    # who is talking, to nobody in particular, no position, no signal report
-    return pack_call(call) + bytes(6) + b"\xff" * 6 + bytes(2)
+MIC_GAIN = {"low": 0.6, "normal": 1.2, "high": 2.4}
 
 
 class Mic:
     """sox records at 48 kHz and hands over filtered 8 kHz speech."""
 
-    def __init__(self, device):
+    def __init__(self, device, gain=1.2):
         self.proc = subprocess.Popen(["sox", "-q", "--buffer", "640", "-t", "alsa", "-r", "48000", "-c", "1", device,
                                       "-t", "raw", "-r", "8000", "-e", "signed", "-b", "16", "-c", "1", "-",
-                                      "sinc", "-3600", "rate", "-v", "vol", "1.2"], stdout=subprocess.PIPE)
+                                      "sinc", "-3600", "rate", "-v", "vol", str(gain)], stdout=subprocess.PIPE)
 
     def read(self, n):
         data = self.proc.stdout.read(n)
@@ -59,7 +45,10 @@ class Mic:
 
 
 class Talker:
-    def __init__(self, call, mode, device, ident, mic=Mic, codec=voice.Codec2, clock=time.monotonic):
+    def __init__(self, call, mode, device, ident, mic=Mic, codec=voice.Codec2, clock=time.monotonic,
+                 sf=7, freq_mhz=433.200, gain="normal", peer="", position=None, heard=None):
+        self.sf, self.freq_mhz, self.gain = sf, freq_mhz, gain
+        self.peer, self.position, self.heard = peer, position, heard     # for the slow data
         self.call, self.mode, self.device, self.ident = call, MODE_NUMBERS[mode], device, ident
         self.mic, self.codec, self.clock = mic, codec, clock
         self.queue = queue.Queue()          # packets to send; None when there are no more
@@ -93,10 +82,10 @@ class Talker:
             if ec:
                 count = voicefec.FRAMES
             codec = self.codec(c2)
-            mic = self.mic(self.device)
+            mic = self.mic(self.device) if self.gain == "normal" else self.mic(self.device, MIC_GAIN[self.gain])
             need = codec.samples * 2
-            self.queue.put(bytes([voice.K_CFG << 4 | self.mode, 0, 0, SF, 0x40, self.mode]) + who)
-            slow = slow_block(self.call)
+            self.queue.put(bytes([voice.K_CFG << 4 | self.mode, 0, 0, self.sf, 0x40, self.mode]) + who)
+            slow = voicelink.slow_block(self.call, self.peer, self.position, self.heard)
             silent = bytes(need)
             previous = [bytes(size)] * count
             frames, seq = [], 0
