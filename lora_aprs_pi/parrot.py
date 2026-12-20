@@ -17,7 +17,7 @@ import threading
 import time
 import wave
 
-from . import voice, voicefec
+from . import neural, voice, voicefec
 
 log = logging.getLogger("parrot")
 
@@ -38,20 +38,21 @@ def base_calls(text, me):
 
 def period_s(mode):
     """How often the packets of a transmission leave."""
-    return 0.120 if mode == 4 else voice.PACKET_S
+    return 0.120 if mode in (4, 6) else voice.PACKET_S
 
 
 def decode(mode, packets, total, codec=voice.Codec2, table=voice.ge_table):
     """8 kHz speech for a transmission as it was heard: packets is {number: bytes}."""
-    ec = mode == 4
-    c2 = voice.open_codec(1 if ec else mode, codec)[0]
+    ec = mode in (voicefec.EC_MODE, voicefec.NEURAL_EC_MODE)
+    clean = mode in (voice.NEURAL, voicefec.NEURAL_EC_MODE)
+    c2 = voice.open_codec(voice.NEURAL if clean else 1 if ec else mode, codec)[0]
     out = []
     try:
         silent = bytes(c2.samples * 2)
         if ec:
-            rx = voicefec.Receiver(table())
+            rx = neural.Receiver(c2) if clean else voicefec.Receiver(table())
             for seq in sorted(packets):
-                u = voicefec.unpack(packets[seq])
+                u = voicefec.unpack_any(packets[seq])
                 if u:
                     rx.store(u)
             rx.total = total
@@ -120,7 +121,7 @@ class Store:
             with wave.open(path + ".tmp", "wb") as w:
                 w.setnchannels(1)
                 w.setsampwidth(2)
-                w.setframerate(16000 if mode == voice.NEURAL else 8000)
+                w.setframerate(16000 if mode in (voice.NEURAL, voicefec.NEURAL_EC_MODE) else 8000)
                 w.writeframes(pcm)
             os.replace(path + ".tmp", path)
         except Exception:                       # the packets are in the .json all the same

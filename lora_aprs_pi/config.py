@@ -79,7 +79,7 @@ DEFAULTS = {
         "parrot_delay_s": 4,
         "freq_mhz": 433.200,          # the voice channel; the concentrator listens there while voice is on
         "device": "auto",             # the first USB sound card, or an ALSA name such as plughw:CARD=III
-        "mode": "2400ec",             # what we send: 3200 | 2400 | 2400ec | 1600 | neural (Pi to Pi)
+        "mode": "2400ec",             # what we send: 3200 | 2400 | 2400ec | 1600 | neural | neural-ec (both Pi to Pi)
         "sf": 7,                      # 5 to 8
         "mic_gain": "normal",         # low | normal | high
         "volume": 100,                # headset, percent

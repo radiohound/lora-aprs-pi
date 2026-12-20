@@ -21,7 +21,7 @@ log = logging.getLogger("talk")
 
 MAX_S = 30.0
 DEAD_S = 1.5
-MODE_NUMBERS = {"3200": 0, "2400": 1, "1600": 3, "2400ec": 4, "neural": voice.NEURAL}
+MODE_NUMBERS = {"3200": 0, "2400": 1, "1600": 3, "2400ec": 4, "neural": voice.NEURAL, "neural-ec": voicefec.NEURAL_EC_MODE}
 SLOW_CYCLE = voicelink.SLOW_CYCLE
 EOT = b"\x04"
 MIC_GAIN = {"low": 0.6, "normal": 1.2, "high": 2.4}
@@ -94,11 +94,11 @@ class Talker:
         mic = codec = None
         try:
             who = self.call.encode("ascii", "replace")[:9]
-            ec = self.mode == 4
+            ec = self.mode in (voicefec.EC_MODE, voicefec.NEURAL_EC_MODE)
+            clean = self.mode in (voice.NEURAL, voicefec.NEURAL_EC_MODE)
             size, count, c2 = voice.MODES[1 if ec else self.mode]
             if ec:
                 count = voicefec.FRAMES
-            clean = self.mode == voice.NEURAL
             codec = neural.Neural() if clean else self.codec(c2)
             make_mic = CleanMic if clean and self.mic is Mic else self.mic
             mic = make_mic(self.device) if self.gain == "normal" else make_mic(self.device, MIC_GAIN[self.gain])

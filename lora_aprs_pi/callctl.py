@@ -191,7 +191,7 @@ class CallControl:
             c = self.call
             if c.state != voicecall.IN_CALL:
                 return
-            ec = voicefec.unpack(raw)
+            ec = voicefec.unpack_any(raw)
             if ec is None and (not crc_good or len(raw) < 3):
                 return
             kind = voicelink.K_VOICE if ec else raw[0] >> 4
@@ -248,8 +248,8 @@ class CallControl:
                 "packets": {}, "heard": bad}             # heard: parrot.figures()'s list
 
     def _speech(self, raw, ec, rssi, snr):
-        mode = 4 if ec else raw[0] & 15
-        if mode != 4 and mode not in voice.MODES:
+        mode = ec["mode"] if ec else raw[0] & 15
+        if not ec and mode not in voice.MODES:
             return
         if not self.rx:                                     # its first packet was lost
             self.rx = self._new_rx(mode)
@@ -307,7 +307,7 @@ class CallControl:
     def _heard_figures(self, rec, rx, total):
         packets, noise = rx["packets"], sorted(self.noise_dbm)
         repaired = {h[0] for h in rx["heard"] if h[0] is not None and not h[4]}
-        rec.update(mode=voicecall.RATE_MODE[2401] if rx["mode"] == 4 else {0: "3200", 1: "2400", 3: "1600", 5: "neural"}.get(rx["mode"], str(rx["mode"])),
+        rec.update(mode={0: "3200", 1: "2400", 3: "1600", 4: "2400ec", 5: "neural", 6: "neural-ec"}.get(rx["mode"], str(rx["mode"])),
                    total=total, received=len(packets), lost_numbers=[i for i in range(total) if i not in packets],
                    broken=sum(1 for h in rx["heard"] if not h[4]), repaired=len(repaired),
                    noise_dbm=noise[len(noise) // 2] if noise else None, **parrot.figures(rx["heard"]))
@@ -367,7 +367,7 @@ class CallControl:
                 return
             sent = {}
             for raw in packets:
-                ec = voicefec.unpack(raw)
+                ec = voicefec.unpack_any(raw)
                 if ec:
                     sent[ec["seq"]] = raw.hex()
                 elif len(raw) > 3 and raw[0] >> 4 == voicelink.K_VOICE:

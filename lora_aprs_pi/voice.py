@@ -152,7 +152,7 @@ class Player:
         """True when raw is a voice packet (it is then taken care of here)."""
         if len(raw) < 3 or raw.startswith(b"<\xff"):
             return False
-        ec = voicefec.unpack(raw)                       # its bytes are scrambled, so this is tried first
+        ec = voicefec.unpack_any(raw)                      # its bytes are scrambled, so this is tried first
         if ec is None and (not crc_good or not K_CFG <= raw[0] >> 4 <= 7):
             return False
         if ec or raw[0] >> 4 in (K_CFG, K_VOICE):       # hello, goodbye and reports are not somebody talking
@@ -202,13 +202,19 @@ class Player:
 
     def _handle_ec(self, raw, u, crc_good):
         seq = u["seq"]
-        if self.ec and self.ec[0].max_seq > seq + MAX_GAP:                  # another transmission began
+        if self.ec and (self.ec[0].max_seq > seq + MAX_GAP                  # another transmission began
+                        or isinstance(self.ec[0], neural.Receiver) != (u["mode"] == voicefec.NEURAL_EC_MODE)):
             self._finish_ec()
         if not self.ec:
-            rx = voicefec.Receiver(self.table())
+            if u["mode"] == voicefec.NEURAL_EC_MODE:
+                codec, rate = neural.Neural(), neural.RATE
+                rx = neural.Receiver(codec)
+            else:
+                codec, rate, rx = None, 8000, voicefec.Receiver(self.table())
             if not rx.store(u, crc_good):
                 return
-            self.ec = [rx, self.codec(MODES[1][2]), self.speaker(self.device), max(0, seq - 1)]
+            speaker = self.speaker(self.device) if rate == 8000 else self.speaker(self.device, rate)
+            self.ec = [rx, codec or self.codec(MODES[1][2]), speaker, max(0, seq - 1)]
         elif not self.ec[0].store(u, crc_good):
             return
         rx = self.ec[0]
@@ -223,7 +229,7 @@ class Player:
             out = []
             for f in range(block * voicefec.FRAMES, (block + 1) * voicefec.FRAMES):
                 frame, fade = rx.play(f)
-                pcm = codec.decode(frame) if frame else bytes(320)
+                pcm = codec.decode(frame) if frame else bytes(2 * getattr(codec, "samples", 160))
                 out.append(faded(pcm, fade) if fade else pcm)
             speaker.write(b"".join(out))
             block += 1

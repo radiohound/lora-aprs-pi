@@ -105,9 +105,8 @@ EXPORT void *lvn_decoder(void) {
     return s;
 }
 
-// 6 bytes -> 320 samples at 16 kHz
-EXPORT void lvn_decode(void *state, const unsigned char *in, short *pcm) {
-    Decoder *s = state;
+// 6 bytes -> what FARGAN works from: 20 numbers for each of the two 10 ms halves
+EXPORT void lvn_features(const unsigned char *in, float *out) {
     unsigned long long v = 0;
     for (int i = 0; i < 6; i++) v = v << 8 | in[i];
     const int d = v & 255;
@@ -124,21 +123,32 @@ EXPORT void lvn_decode(void *state, const unsigned char *in, short *pcm) {
         f[k][NC] = value_of(pitch, -1.5f, 1.5f, 6) + (k ? PITCH_HALF[dp] : -PITCH_HALF[dp]);
         f[k][NC + 1] = value_of(voicing, -.5f, .5f, 2);
     }
-    for (int k = 0; k < 2; k++) {
+    memcpy(out, f, sizeof f);
+}
+
+// 20 numbers -> 160 samples (10 ms). The receiver calls this itself to fill in for a lost frame.
+EXPORT void lvn_synth(void *state, const float *feat, short *pcm) {
+        Decoder *s = state;
         float out[LPCNET_FRAME_SIZE];
         if (!s->started) {
             float first[5 * NB_FEATURES], zeros[2 * LPCNET_FRAME_SIZE] = {0};
-            for (int i = 0; i < 5; i++) memcpy(first + i * NB_FEATURES, f[k], sizeof f[k]);
+            for (int i = 0; i < 5; i++) memcpy(first + i * NB_FEATURES, feat, NB_FEATURES * sizeof(float));
             fargan_cont(&s->fargan, zeros, first);
             s->started = 1;
         }
-        fargan_synthesize(&s->fargan, out, f[k]);
+        fargan_synthesize(&s->fargan, out, feat);
         for (int i = 0; i < LPCNET_FRAME_SIZE; i++) {
             float x = 32768.f * out[i];
             x = x > 32767 ? 32767 : x < -32767 ? -32767 : x;
-            pcm[k * LPCNET_FRAME_SIZE + i] = (short)floorf(.5f + x);
+            pcm[i] = (short)floorf(.5f + x);
         }
-    }
+}
+
+// 6 bytes -> 320 samples at 16 kHz
+EXPORT void lvn_decode(void *state, const unsigned char *in, short *pcm) {
+    float f[2][NB_FEATURES];
+    lvn_features(in, f[0]);
+    for (int k = 0; k < 2; k++) lvn_synth(state, f[k], pcm + k * LPCNET_FRAME_SIZE);
 }
 
 EXPORT void lvn_free_encoder(void *state) { Encoder *e = state; lpcnet_encoder_destroy(e->enc); free(e); }

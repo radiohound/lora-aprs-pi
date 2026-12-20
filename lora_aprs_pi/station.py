@@ -361,8 +361,8 @@ class Station:
             if state not in (voicecall.IDLE, voicecall.IN_CALL):
                 return None, "Wait for the call to be answered."
             if vc["mode"] not in talk.MODE_NUMBERS:
-                return None, "voice.mode in the settings file isn't 3200, 2400, 2400ec, 1600 or neural."
-            if vc["mode"] == "neural" and not (self.simulate or neural.folder()):
+                return None, "voice.mode in the settings file isn't 3200, 2400, 2400ec, 1600, neural or neural-ec."
+            if vc["mode"].startswith("neural") and not (self.simulate or neural.folder()):
                 return None, "Neural voice isn't installed on this Pi."
             if not (self.simulate or voice.find_device(vc["device"], "c")):
                 return None, "No microphone found: plug a USB headset into the Pi."

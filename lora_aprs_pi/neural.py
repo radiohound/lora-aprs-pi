@@ -10,6 +10,8 @@ import array
 import ctypes
 import os
 
+from . import voicefec
+
 FOLDERS = [os.environ.get("LVN_DIR"), "/usr/local/lib/lora-aprs-neural"]
 FRAME_BYTES, FRAME_SAMPLES, RATE = 6, 320, 16000
 
@@ -31,6 +33,8 @@ def _lib():
     lib.lvn_load.argtypes = [ctypes.c_char_p]
     lib.lvn_encode.argtypes = lib.lvn_decode.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
     lib.lvn_free_encoder.argtypes = lib.lvn_free_decoder.argtypes = [ctypes.c_void_p]
+    lib.lvn_features.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    lib.lvn_synth.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
     lib.lvn_down.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
     if lib.lvn_load(os.path.join(where, "tables.bin").encode()):
         raise OSError("could not read the neural voice tables")
@@ -53,12 +57,23 @@ class Neural:
         self.lib.lvn_encode(self.enc, ctypes.create_string_buffer(pcm, FRAME_SAMPLES * 2), out)
         return out.raw
 
+    def features(self, frame):
+        """What a frame stands for: two lists of 20 numbers, one for each 10 ms."""
+        out = (ctypes.c_float * 40)()
+        self.lib.lvn_features(ctypes.create_string_buffer(bytes(frame), FRAME_BYTES), out)
+        return [out[:20], out[20:]]
+
     def decode(self, frame):
+        """frame: the 6 bytes, or (for a filled-in frame) what features() gives."""
         if not self.dec:
             self.dec = self.lib.lvn_decoder()
-        out = (ctypes.c_int16 * FRAME_SAMPLES)()
-        self.lib.lvn_decode(self.dec, ctypes.create_string_buffer(bytes(frame), FRAME_BYTES), out)
-        return bytes(out)
+        parts = frame if isinstance(frame, list) else self.features(frame)
+        out = []
+        for f in parts:
+            pcm = (ctypes.c_int16 * (FRAME_SAMPLES // 2))()
+            self.lib.lvn_synth(self.dec, (ctypes.c_float * 20)(*f), pcm)
+            out.append(bytes(pcm))
+        return b"".join(out)
 
     def close(self):
         if self.enc:
@@ -66,6 +81,39 @@ class Neural:
         if self.dec:
             self.lib.lvn_free_decoder(self.dec)
         self.enc = self.dec = None
+
+
+class Receiver(voicefec.Receiver):
+    """A neural EC transmission. A lost 20 ms frame is filled by moving evenly from the sound
+    before it to the sound after it; with nothing after it, the last sound is faded out."""
+
+    REACH = 3                       # frames: the furthest it looks ahead, and how long it holds on
+
+    def __init__(self, codec):
+        super().__init__()
+        self.codec, self.gap = codec, 0
+
+    def play(self, f):
+        frame = self.frames.get(f)
+        if frame is not None:
+            self.last, self.gap = self.codec.features(frame)[1], 0
+            return frame, None
+        if self.last is None:
+            return None, None
+        for ahead in range(1, self.REACH + 1):
+            if not self.known(f + ahead):
+                break
+            if f + ahead in self.frames:
+                after = self.codec.features(self.frames[f + ahead])[0]
+                # the 10 ms steps from the last sound to the next: 2 x ahead missing ones
+                steps = [[a + (b - a) * i / (2 * ahead + 1) for a, b in zip(self.last, after)] for i in (1, 2)]
+                self.last, self.gap = steps[1], 0
+                return steps, None
+        self.gap += 1
+        if self.gap > self.REACH:
+            return None, None
+        fade = (1 - (self.gap - 1) / self.REACH, 1 - self.gap / self.REACH)
+        return [self.last, self.last], fade
 
 
 class Denoiser:

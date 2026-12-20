@@ -12,6 +12,11 @@ PROT = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14)
 FREE = tuple(k for k in range(48) if k not in PROT)
 FIELDS = (1, 1, 8, 4, 4, 4, 4, 4, 4, 4, 3, 3, 2, 2)     # voicing x2, pitch and loudness, 10 LSPs, spare
 GEC = (0.8, 0.9)
+# the neural codec's 2400 EC (mode 6): the same packet, other bits worth protecting (the top of the
+# pitch and of the first table number), found by flipping each of the 48 and measuring the harm
+NEURAL_PROT = (0, 1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21)
+EC_MODE, NEURAL_EC_MODE = 4, 6
+_LAYOUT = {EC_MODE: (PROT, 0x24), NEURAL_EC_MODE: (NEURAL_PROT, 0x26)}      # protected bits, header byte
 
 
 def _rem(v):
@@ -43,8 +48,15 @@ def golay_decode(word):
     return c >> 11, bin(e).count("1") + ((bin(c).count("1") & 1) != (word & 1))
 
 
-def unpack(raw):
+def unpack_any(raw):
+    """A 2400 EC packet of either codec (its "mode" says which), or None."""
+    return unpack(raw) or unpack(raw, NEURAL_EC_MODE)
+
+
+def unpack(raw, mode=EC_MODE):
     """The packet's parts as a dict, or None when it is no 2400 EC voice packet."""
+    prot, kind = _LAYOUT[mode]
+    free = tuple(k for k in range(48) if k not in prot)
     if len(raw) not in (PACKET_BYTES, PACKET_BYTES + 1):
         return None
     q = [raw[p // 8] >> (p % 8) & 1 for p in (i * 151 % PACKET_BITS for i in range(PACKET_BITS))]
@@ -56,7 +68,7 @@ def unpack(raw):
     h1, d1 = golay_decode(bits(24, 24))
     header = h0 | h1 << 12
     seq = header >> 8
-    if d0 > 3 or d1 > 3 or header & 0xFF != 0x24 or seq >= MAX_PACKETS:       # kind VOICE, mode 2400 EC
+    if d0 > 3 or d1 > 3 or header & 0xFF != kind or seq >= MAX_PACKETS:       # kind VOICE, mode 2400 EC
         return None
     frames, ok, total = [], [], d0 + d1
     for z in range(FRAMES):
@@ -64,12 +76,12 @@ def unpack(raw):
         total += dist
         ok.append(dist <= 3)
         f = [0] * 48
-        for j, k in enumerate(PROT):
+        for j, k in enumerate(prot):
             f[k] = data >> j & 1
-        for j, k in enumerate(FREE):
+        for j, k in enumerate(free):
             f[k] = q[208 + 36 * z + j]
         frames.append(bytes(sum(f[8 * b + i] << (7 - i) for i in range(8)) for b in range(6)))
-    return {"seq": seq, "slow": bytes([bits(48, 8), bits(56, 8)]), "frames": frames, "ok": ok, "header_fixed": d0 + d1, "avg_dist": total / 8.0}
+    return {"mode": mode, "seq": seq, "slow": bytes([bits(48, 8), bits(56, 8)]), "frames": frames, "ok": ok, "header_fixed": d0 + d1, "avg_dist": total / 8.0}
 
 
 def fields(frame):
@@ -185,6 +197,8 @@ def golay_encode(data):
 
 def pack(header_byte, seq, slow, frames):
     """The 53 bytes: frames is six 6-byte Codec2 2400 frames in packet order, slow two bytes."""
+    prot = _LAYOUT[header_byte & 15][0]
+    free = tuple(k for k in range(48) if k not in prot)
     bits = []
 
     def put(value, n):
@@ -197,9 +211,9 @@ def pack(header_byte, seq, slow, frames):
     put(slow[1], 8)
     each = [[f[k // 8] >> (7 - k % 8) & 1 for k in range(48)] for f in frames]
     for f in each:
-        put(golay_encode(sum(f[k] << j for j, k in enumerate(PROT))), 24)
+        put(golay_encode(sum(f[k] << j for j, k in enumerate(prot))), 24)
     for f in each:
-        bits.extend(f[k] for k in FREE)
+        bits.extend(f[k] for k in free)
     out = bytearray(PACKET_BYTES)
     for i, bit in enumerate(bits):
         p = i * 151 % PACKET_BITS
