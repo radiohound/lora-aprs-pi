@@ -104,7 +104,7 @@ frequency and power, so the setup page asks for each.
 The pins of the HATs not tried yet come from the makers' documents or code. **If you use
 one, please report whether it worked.**
 
-Modules: **RAK2287** (the 433 MHz, SPI version) and **E106-433G27P2** (made by Ebyte). The modules Seeed and
+Modules: **RAK2287L** (the 433 MHz, SPI version, sold by RAK as "RAK2287L SPI + GPS EU433") and **E106-433G27P2** (made by Ebyte). The modules Seeed and
 Elecrow sell with their HATs are for 868 or 915 MHz and are not supported.
 
 - **Pick the HAT you really have.** The reset pin of one HAT can be wired to something else
@@ -207,11 +207,15 @@ position has not been tried.*
 Transmitting is limited to main frequencies from 433.05 to 434.9 MHz. (The check
 is on the centre frequency; a wide signal close to an edge reaches past it.)
 
-The board has fixed power levels, from RAK's table: -6, -3, 0, 3, 6, 10, 11, 12,
-13, 14, 16, 20, 23, 25, 26 and 27 dBm. A setting in between is sent at the level
-below, and the page shows that level. A setting below -6 is sent at -6.
+The RAK2287L has fixed power levels, which are about 18 dB lower than RAK's own table
+(labels up to 27 dBm) says. They were measured at the antenna connector, on one module in a
+RAK Pi HAT at 433.775 MHz, with a spectrum analyzer and a 40 dB attenuator: -1, 0, 1, 2, 3, 4,
+5, 6, 7, 8 and 9 dBm (the top is about 8 mW, 8.7 dBm measured). Power indices 5 to 15 were
+measured (2.5, 3.8, 4.9, 5.0, 5.4, 6.4, 7.4 and 8.7 dBm); index 14 and the levels below 2 are
+interpolated. A setting in between is sent at the level below, and the page shows that level.
+A setting above 9 is sent at 9.
 
-**These figures are the table's, not measurements.** The software cannot measure
+**The levels are measured on one module, to about 1 dB.** The software cannot measure
 output power. To check it, use a power meter with a suitable attenuator or load,
 rated for at least 0.5 W.
 
@@ -235,7 +239,7 @@ December 2026:
 | iGate, MQTT | Connected and working |
 | GPS on the HAT | Worked |
 | Weaker signals | SF12 packets decoded at about -105 dBm, SNR about -9 dB. This is not the sensitivity limit. |
-| Overnight run, about 7 hours, mostly at the 27 dBm setting | No program restart and no logged errors; 140 packets received, 95 repeated |
+| Overnight run, about 7 hours, mostly at the top setting (the table then went to 27, which was about 9 dBm) | No program restart and no logged errors; 140 packets received, 95 repeated |
 | Service restart and settings changes | No false errors |
 
 The overnight run was made before the later changes to power levels, error

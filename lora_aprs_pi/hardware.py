@@ -88,11 +88,12 @@ CONCENTRATOR_HATS = {
     },
 }
 
-# RAK's EU433 table (rak_common_for_gateway, rak2287 global_conf.eu_433.json), the same numbers as
-# Semtech's table for its 490 MHz reference board (sx1302_hal global_conf.json.sx1250.CN490)
-_LUT_433 = [(-6, 0, 0), (-3, 0, 1), (0, 0, 2), (3, 1, 3), (6, 1, 4), (10, 1, 5), (11, 1, 6),
-            (12, 1, 7), (13, 1, 8), (14, 1, 9), (16, 1, 10), (20, 1, 11), (23, 1, 12),
-            (25, 1, 13), (26, 1, 14), (27, 1, 15)]
+# The RAK2287L (433 MHz) is far weaker than RAK's EU433 table claims (labels up to 27). Measured on
+# one module in a RAK Pi HAT at 433.775 MHz: index 5 2.5, 7 3.8, 9 4.9, 10 5.0, 11 5.4, 12 6.4,
+# 13 7.4, 15 8.7 dBm. Index 14 (8.1) and everything below 5 are interpolated or extended from the
+# slope. Index 9 and 11 are left out, two labels would be alike. Rows are (dBm, PA on, power index).
+_LUT_433 = [(-1, 0, 0), (0, 0, 2), (1, 1, 3), (2, 1, 5), (3, 1, 6), (4, 1, 7), (5, 1, 10),
+            (6, 1, 12), (7, 1, 13), (8, 1, 14), (9, 1, 15)]
 
 # The E106's own table, (dBm, PA on, power index): RAK's labels read about 6 dB high on it.
 # Indices 9 to 19 were measured on one module at 433.775 MHz (15.2, 15.8, 16.7, 17.6, 18.6, 19.5,
@@ -105,12 +106,12 @@ _LUT_E106 = [(0, 0, 2), (10, 1, 4), (11, 1, 5), (12, 1, 6), (13, 1, 7), (14, 1, 
 
 CONCENTRATOR_MODULES = {
     "rak2287_433": {
-        "label": "RAK2287",
-        "about": "The 433 MHz (EU433), SPI version.",
+        "label": "RAK2287L",
+        "about": "The 433 MHz (EU433), SPI version. Makes about 9 dBm (8 mW) at most, as measured on one module.",
         "radio": "sx1250", "single_input": True, "rssi_offset": -207.0,
         "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
         "tx_lut": _LUT_433,
-        "pa_gain_db": 0, "max_chip_dbm": 27,
+        "pa_gain_db": 0, "max_chip_dbm": 9,
     },
     "e106_433": {
         "label": "E106-433G27P2",
