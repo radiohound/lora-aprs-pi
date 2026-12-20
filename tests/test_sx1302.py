@@ -209,7 +209,7 @@ class HatAndModuleTest(unittest.TestCase):
         self.assertEqual((rak["spi_bus"], rak["spi_dev"], rak["reset"], rak["power_en"], rak["max_chip_dbm"]),
                          (0, 0, 17, -1, 27))
         self.assertEqual((nebra["spi_bus"], nebra["spi_dev"], nebra["reset"], nebra["power_en"],
-                          nebra["max_chip_dbm"]), (1, 2, 38, -1, 14))
+                          nebra["max_chip_dbm"]), (1, 2, 38, -1, 24))
 
     def test_every_pairing_exists_once(self):
         pairs = [(p["hat"], p["module"]) for p in hardware.PROFILES.values() if p.get("hat")]
@@ -300,8 +300,9 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(self.gpio.writes, [(38, 0), (38, 1), (38, 0)])
         self.assertEqual(args[args.index("--spi") + 1], "/dev/spidev1.2")
         rows = [r.split(":") for r in args[args.index("--lut") + 1].split(",")]
-        self.assertEqual(max(int(r[2]) for r in rows), 9)            # nothing above what was tried
-        for asked, sent in ((27, 14), (14, 14), (9, 6), (-20, -6)):
+        self.assertEqual(max(int(r[2]) for r in rows), 19)           # nothing above what was measured
+        self.assertEqual(len(rows), 16)                              # the radio library's limit
+        for asked, sent in ((27, 24), (14, 14), (9, 0), (-20, 0)):
             self.assertEqual(hardware.chip_power(asked, self.radio.p), sent, asked)
         self.assertEqual(self.radio.transmit(b"<\xff\x01hello", chip_dbm=14), 1.234)
 

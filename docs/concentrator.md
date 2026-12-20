@@ -133,18 +133,19 @@ The slot is on a different SPI port from the RAK HAT. Turn that on once, then re
 Install with `CONCENTRATOR=1` as above. On the setup page choose the **Nebra Outdoor
 Gen 1 miner** as the board and the **E106** as the module. The module is on `/dev/spidev1.2`, with its reset on GPIO 38.
 
-- **Power figures are labels, not measurements.** Ebyte's manual gives no table of power
-  settings. RAK's is used, which has the same numbers as Semtech's for its 490 MHz reference
-  board, and only up to its 14 dBm row, the highest that was tried. The manual's own figures
-  are for 470 to 510 MHz, so the table may well fit, but measure the power, or get Ebyte's
-  confirmation, before raising the limit.
+- **Power goes to about 24 dBm (250 mW).** Ebyte's manual gives no table of power settings,
+  and RAK's reads about 6 dB high on this module. The figures from 15 to 24 dBm were measured
+  on one module at 433.775 MHz, with a spectrum analyzer and attenuator; those below are
+  estimates. The module is listed at 27 dBm, but its output stopped rising much above 24.
+  No harmonics showed above the analyzer's noise at 867.55 or 1301.33 MHz. Other modules may
+  differ. Heat over long use in a closed box has not been checked.
 - **Signal strengths are approximate:** they use RAK's correction.
 - **Tried in December 2026**, on one Nebra at 433.775 MHz: receiving SF12 (the weakest
   packet at an SNR of -9.25 dB) and SF5, beacons, messages in both directions, and the
   station starting by itself after a reboot.
 - **Ran overnight**, about 9 hours and 270 packets, without the radio restarting.
 - **Not tried yet:** the digipeater on this board, SF6 to SF11, extra channels, a position from
-  the Nebra's GPS, measured output power.
+  the Nebra's GPS. The overnight run was at the old 14 dBm limit, not at the higher power.
 
 ### The GPS on the first Nebra miners
 

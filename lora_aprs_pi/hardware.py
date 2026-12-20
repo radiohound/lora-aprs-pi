@@ -94,6 +94,15 @@ _LUT_433 = [(-6, 0, 0), (-3, 0, 1), (0, 0, 2), (3, 1, 3), (6, 1, 4), (10, 1, 5),
             (12, 1, 7), (13, 1, 8), (14, 1, 9), (16, 1, 10), (20, 1, 11), (23, 1, 12),
             (25, 1, 13), (26, 1, 14), (27, 1, 15)]
 
+# The E106's own table, (dBm, PA on, power index): RAK's labels read about 6 dB high on it.
+# Indices 9 to 19 were measured on one module at 433.775 MHz (15.2, 15.8, 16.7, 17.6, 18.6, 19.5,
+# 20.5, -, 22.3, 23.4, 24.1 dBm). Index 16 (21.4) is left out, two labels would be alike.
+# Index 20 added only 0.4 dB, so nothing above 19 is offered. Below 9 the labels are estimates.
+# The radio library takes 16 rows at most.
+_LUT_E106 = [(0, 0, 2), (10, 1, 4), (11, 1, 5), (12, 1, 6), (13, 1, 7), (14, 1, 8),
+             (15, 1, 9), (16, 1, 10), (17, 1, 11), (18, 1, 12), (19, 1, 13), (20, 1, 14),
+             (21, 1, 15), (22, 1, 17), (23, 1, 18), (24, 1, 19)]
+
 CONCENTRATOR_MODULES = {
     "rak2287_433": {
         "label": "RAK2287",
@@ -105,14 +114,12 @@ CONCENTRATOR_MODULES = {
     },
     "e106_433": {
         "label": "E106-433G27P2",
-        "about": "Made by Ebyte, 433 MHz. Limited to the 14 dBm setting until its real power is known.",
+        "about": "Made by Ebyte, 433 MHz. Up to about 24 dBm (250 mW), as measured on one module.",
         "radio": "sx1250", "single_input": True,
         "rssi_offset": -207.0,                       # RAK's value: not calibrated for the E106
         "tx_min_hz": 433_050_000, "tx_max_hz": 434_900_000,
-        # Only up to power index 9, the highest tried on the air: Ebyte has not confirmed the table,
-        # so the dBm are labels. Measure it, or get Ebyte's table, before adding the rows above this.
-        "tx_lut": _LUT_433[:10],
-        "pa_gain_db": 0, "max_chip_dbm": 14,
+        "tx_lut": _LUT_E106,
+        "pa_gain_db": 0, "max_chip_dbm": 24,
     },
 }
 
