@@ -138,10 +138,10 @@ class TestHelpers(unittest.TestCase):
 
 
 class TestPower(unittest.TestCase):
-    def test_33dbm_module_never_overdriven(self):
+    def test_33dbm_module_stays_inside_its_limit(self):
         p = hardware.PROFILES["meshadv_m33s"]
-        self.assertEqual(hardware.chip_power(33, p), 8)
-        self.assertEqual(hardware.chip_power(40, p), 8)
+        self.assertEqual(hardware.chip_power(33, p), 22)
+        self.assertEqual(hardware.chip_power(40, p), 22)
         self.assertEqual(hardware.chip_power(20, p), 7)         # measured: chip 7 is about 20 dBm on this module
         self.assertEqual(hardware.chip_power(0, p), -9)
 
@@ -149,10 +149,10 @@ class TestPower(unittest.TestCase):
         p = hardware.PROFILES["meshadv_m33s"]
         self.assertEqual([hardware.antenna_power(c, p) for c in (0, 2, 10, 16, 22)], [14.1, 15.9, 23.0, 27.2, 30.3])
         self.assertEqual(hardware.antenna_power(7, p), 20.2)        # between points
-        self.assertEqual(hardware.antenna_power(8, p), 21.1)        # the chip limit
-        self.assertEqual(hardware.chip_power(27, p), 8)              # what used to be asked for 27 dBm
+        self.assertEqual(hardware.antenna_power(8, p), 21.1)        # what the old chip limit of 8 gave
+        self.assertEqual(hardware.chip_power(27, p), 16)             # measured: chip 16 is about 27.2 dBm
         self.assertEqual(hardware.chip_power(16, p), 2)
-        self.assertEqual(max(hardware.antenna_by_chip(p)), 8)
+        self.assertEqual(max(hardware.antenna_by_chip(p)), 22)
 
     def test_30dbm_module(self):
         p = hardware.PROFILES["meshadv_m30s"]

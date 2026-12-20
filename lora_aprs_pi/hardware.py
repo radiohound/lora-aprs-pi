@@ -30,9 +30,10 @@ LORA_MODULES = {
     # Measured on one module, 433.775 MHz, 5 V from a power bank (20 December 2026): chip setting and
     # the power at the antenna connector. Ebyte gives no table. The module never reached 33 dBm: at chip 22
     # it made 30.3. The curve covers chips 0 to 22 (every 2 dB to 22); below 0 it is extended at the first slope (a guess),
-    # above 22 it stays level. The chip limit is kept at 8, as Ebyte gives no safe drive level.
+    # above 22 it stays level. The chip limit is 22 (the chip's own maximum, which that module was run at
+    # for many beacons with no sign of trouble); Ebyte gives no official drive level.
     "e22_m33s": {"label": "E22-400M33S / E22-900M33S", "about": "33 dBm (2 W) modules.",
-                 "pa_gain_db": 13, "max_chip_dbm": 8,
+                 "pa_gain_db": 13, "max_chip_dbm": 22,
                  "power_curve": [(0, 14.07), (2, 15.89), (4, 17.63), (6, 19.31), (8, 21.09), (10, 22.96),
                                  (12, 24.32), (14, 25.84), (16, 27.17), (18, 28.56), (19, 29.02), (20, 29.52),
                                  (21, 29.97), (22, 30.27)]},
@@ -144,7 +145,7 @@ for _h, _hat in CONCENTRATOR_HATS.items():
             **_hat, **_mod, "driver": "sx1302", "hat": _h, "module": _m, "tried": (_h, _m) in _TRIED,
             "label": f"{_hat['label']}, {_mod['label']}"}
 
-DEFAULT_PROFILE = "meshadv_m33s"   # the safe choice: a 30 dBm module on it just runs low
+DEFAULT_PROFILE = "meshadv_m33s"   # a MeshAdv starts on the 33S; both E22s now allow the same chip power
 PIN_KEYS = ("cs", "reset", "irq", "busy", "tx_en", "rx_en")
 CUSTOM_KEYS = PIN_KEYS + ("spi_bus", "spi_dev", "pa_gain_db", "max_chip_dbm", "tcxo_volts")
 CHIP_MIN_DBM = -9

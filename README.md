@@ -105,8 +105,8 @@ second a gateway HAT.
 | Nebra Outdoor Gen 1 miner | RAK2287 (433 MHz, SPI) or E106-433G27P2 |
 | Other board | None: you enter the pins of your SX1262 or SX1268 board |
 
-- **Choose the right E22.** The 33 dBm (M33S) module can be overdriven if the page is set to the
-  30 dBm (M30S) one. If you can't read the label, leave it on M33S.
+- **Choose the right E22.** The two E22 choices now differ only in their measured power tables, and both
+  allow the chip's full 22 dBm. If you can't read the label, leave it on M33S.
 - **Gateway HATs need one more install step:** run `sudo CONCENTRATOR=1 ./install.sh`. See
   [RAK2287 concentrator](#rak2287-concentrator-sf5-to-sf12-at-once).
 - **Boards that can't work on your Pi are grayed out,** because their pins are used for something
@@ -421,17 +421,15 @@ well you heard the repeat.
 ## Transmit power
 
 The page asks for the **maximum power at the antenna**. E22 modules have an
-amplifier after the radio chip, so the station sets the chip lower by the
-amplifier's gain, and never drives the chip above what the module can take:
+amplifier after the radio chip, so the station sets the chip from a measured table of what each module
+puts out, never above the chip limit:
 
 | Board | Amplifier | Chip limit | About at the antenna |
 |---|---|---|---|
-| MeshAdv-Pi HAT, E22-400M33S / E22-900M33S | measured, see below | 8 dBm | about 21 dBm (0.13 W) |
+| MeshAdv-Pi HAT, E22-400M33S / E22-900M33S | measured, see below | 22 dBm | about 30 dBm (1 W) |
 | MeshAdv-Pi HAT, E22-400M30S / E22-900M30S | measured, see below | 22 dBm | about 29 dBm (0.8 W) |
 
-The default is the 33 dBm module, because it is the safe guess: a 30 dBm
-module set up as a 33 dBm one just runs at low power. The gains are
-approximate; measure your output if it matters.
+The default is the 33S. The figures are from one module of each kind; measure your output if it matters.
 
 **The 33S curve was measured, and it falls well short of 33 dBm.** Ebyte gives no power table for
 the E22-400M33S, and the old rule (chip plus 25 dB) claimed 33 dBm at the chip limit of 8. One
@@ -441,10 +439,12 @@ module, measured at 433.775 MHz on a power bank (20 December 2026), gave:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | At the antenna (dBm) | 14.1 | 15.9 | 17.6 | 19.3 | 21.1 | 23.0 | 24.3 | 25.8 | 27.2 | 28.6 | 29.0 | 29.5 | 30.0 | 30.3 |
 
-So at the chip limit of 8 you get about 21 dBm, not 33. The limit stays at 8 because nobody has
-said what the module can take; going higher is for you to decide and measure. The output rose
-more slowly above chip 18 and was only 0.3 dB higher from 21 to 22, so the supply (a power bank)
-or the module itself may be the limit. Other modules, and a stronger 5 V supply, may differ.
+So the full chip drive of 22 gives about 30 dBm, not 33. The chip limit is 22, the chip's own maximum.
+Ebyte gives no official safe drive level; the module measured here ran many beacons at 22 with no sign of
+trouble, but harmonics at that setting have not been measured on this hat. The output rose
+more slowly above chip 18 and was only 0.3 dB higher from 21 to 22. The same result came on a
+power bank and on a plug-in supply (4.93 V at the Pi's pins during transmit), so the module looks
+to be the limit. Other modules may differ.
 
 One **M30S** module, measured the same way, gave 17.6 dBm at chip 4, 22.5 at chip 10, 27.7 at chip 18 and 29.1 at
 chip 22: below Ebyte's manual at higher power, and no rise from chip 18 to 22 on the second pass.
