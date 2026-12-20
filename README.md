@@ -312,6 +312,37 @@ recorded too, with where you were.
 
 This is a loopback test with one operator, not a contact.
 
+### Neural voice (Pi to Pi only)
+
+Two more choices under **Speech**, **Neural** and **Neural EC**, send the same 2400 bit/s as
+Codec2 but rebuild the voice with a neural network, and remove background noise from the
+microphone first. They are very experimental: tried on two Raspberry Pi 4s, not on a Pi 3 or
+smaller. A pager or T-Deck can't play them, and both Pis need the same version of this software.
+
+- **Neural** sends a packet every 160 ms and has no error correction.
+- **Neural EC** repairs damaged packets and fills in lost ones, like 2400 EC. It is on the air
+  more: about 86% of the time against 64%. Lost and damaged packets have so far been tried only
+  in simulation.
+
+They need libraries that `install.sh` doesn't build. On each Pi, from this folder:
+
+```
+sudo apt install git wget autoconf automake libtool
+tools/neural-voice/build.sh
+sudo tools/neural-voice/build.sh --install
+sudo ./install.sh
+```
+
+The build downloads [Opus](https://github.com/xiph/opus) and
+[RNNoise](https://github.com/xiph/rnnoise) with their trained models into `~/neural-voice`, and
+takes a while. It was tried with Opus `02ba31e` and RNNoise `70f1d25`, from sources copied to the
+Pi; downloading them fresh with this script has not been tried yet.
+`tools/neural-voice/try.sh` then lets you hear yourself through it, with no radio.
+
+The voice is made by FARGAN (part of Opus, Xiph.Org) and the noise removal is RNNoise, both BSD
+licensed. The lookup tables in `tools/neural-voice/tables.bin` were trained for this project on
+[LibriSpeech](https://www.openslr.org/12) (CC BY 4.0).
+
 ### Range test: 29.75 km (18.5 miles)
 
 **19 December 2026.** Voice over LoRa between two Raspberry Pi 4s with MeshAdv HATs (E22-400M30S).
