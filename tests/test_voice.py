@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from lora_aprs_pi import talk, voice, voicefec, voicelink
+from lora_aprs_pi import talk, voice, voicecall, voicefec, voicelink
 from lora_aprs_pi.station import Station
 
 log = []
@@ -192,6 +192,48 @@ class PlayerTest(unittest.TestCase):
         self.assertFalse(p.packet(b"\x00\x00\x00"))
         p.stop()
         self.assertEqual(self.play([packet(0)[:0] + bytes([0x24, 0, 0]) + bytes(50)]), [])
+
+
+class NeuralTest(unittest.TestCase):
+    """Mode 5 with a stand-in for the neural library."""
+
+    class Fake:
+        samples, rate = 320, 16000
+
+        def decode(self, frame):
+            return bytes(640)
+
+        def close(self):
+            pass
+
+    def test_packets_are_the_size_of_2400_and_play_at_16_khz(self):
+        rates, written = [], []
+
+        class Speaker:
+            def __init__(self, device, rate=8000):
+                rates.append(rate)
+
+            def write(self, pcm):
+                written.append(pcm)
+
+            def close(self):
+                pass
+
+        real, voice.neural.Neural = voice.neural.Neural, self.Fake
+        try:
+            player = voice.Player("x", codec=FakeCodec, speaker=Speaker)
+            size, count, _ = voice.MODES[voice.NEURAL]
+            for seq in (0, 2):                      # one packet lost between them
+                player.packet(bytes([voice.K_VOICE << 4 | voice.NEURAL, seq, 0]) + bytes(size * count) + b"xx")
+            player.stop()
+        finally:
+            voice.neural.Neural = real
+        self.assertEqual((size * count, rates), (48, [16000]))
+        self.assertEqual([len(w) for w in written], [5120, 5120, 5120])     # 160 ms each, the lost one silent
+
+    def test_a_call_can_ask_for_it_and_sf8_cannot(self):
+        self.assertTrue(voice.NEURAL == 5 and voicecall.Params(433.2, 7, 2402).valid())
+        self.assertFalse(voicecall.Params(433.2, 8, 2402).valid())
 
 
 class StationTest(unittest.TestCase):

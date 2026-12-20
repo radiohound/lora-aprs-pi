@@ -307,7 +307,7 @@ class CallControl:
     def _heard_figures(self, rec, rx, total):
         packets, noise = rx["packets"], sorted(self.noise_dbm)
         repaired = {h[0] for h in rx["heard"] if h[0] is not None and not h[4]}
-        rec.update(mode=voicecall.RATE_MODE[2401] if rx["mode"] == 4 else {0: "3200", 1: "2400", 3: "1600"}.get(rx["mode"], str(rx["mode"])),
+        rec.update(mode=voicecall.RATE_MODE[2401] if rx["mode"] == 4 else {0: "3200", 1: "2400", 3: "1600", 5: "neural"}.get(rx["mode"], str(rx["mode"])),
                    total=total, received=len(packets), lost_numbers=[i for i in range(total) if i not in packets],
                    broken=sum(1 for h in rx["heard"] if not h[4]), repaired=len(repaired),
                    noise_dbm=noise[len(noise) // 2] if noise else None, **parrot.figures(rx["heard"]))

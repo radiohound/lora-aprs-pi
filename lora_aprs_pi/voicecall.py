@@ -6,7 +6,7 @@ traffic) and actions come out in self.out for the station to carry out. No radio
 A presses Call  ->  "VOICE? 433.200 SF7 2401"   (an APRS message on the normal channel, direct)
 B rings, answers ->  "VOICE OK 433.200 SF7 2401"  (or "VOICE NO", "VOICE NO busy|off|params")
 Both use the voice channel until either ends it (a BYE there), or 60 s of quiet.
-The rate is 1600, 2400, 2401 (2400 EC) or 3200; the one who is called uses the caller's.
+The rate is 1600, 2400, 2401 (2400 EC), 2402 (neural, Pi to Pi) or 3200; the one who is called uses the caller's.
 """
 
 import time
@@ -19,10 +19,10 @@ MAX_PARROT_PER_HOUR = 120      # parrot mode: a test drive calls often
 
 IDLE, CALLING, RINGING, ACCEPTING, CONNECTING, IN_CALL = "idle", "calling", "ringing", "accepting", "connecting", "incall"
 
-RATE_MODE = {1600: "1600", 2400: "2400", 2401: "2400ec", 3200: "3200"}
+RATE_MODE = {1600: "1600", 2400: "2400", 2401: "2400ec", 2402: "neural", 3200: "3200"}
 MODE_RATE = {m: r for r, m in RATE_MODE.items()}
 # the longest packet of each mode, and the speech it carries
-_PACKET = {"3200": (70, .160), "2400": (54, .160), "1600": (38, .160), "2400ec": (54, .120)}
+_PACKET = {"3200": (70, .160), "2400": (54, .160), "1600": (38, .160), "2400ec": (54, .120), "neural": (54, .160)}
 
 
 def keeps_up(sf, mode):

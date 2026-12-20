@@ -15,13 +15,13 @@ import subprocess
 import threading
 import time
 
-from . import voice, voicefec, voicelink
+from . import neural, voice, voicefec, voicelink
 
 log = logging.getLogger("talk")
 
 MAX_S = 30.0
 DEAD_S = 1.5
-MODE_NUMBERS = {"3200": 0, "2400": 1, "1600": 3, "2400ec": 4}
+MODE_NUMBERS = {"3200": 0, "2400": 1, "1600": 3, "2400ec": 4, "neural": voice.NEURAL}
 SLOW_CYCLE = voicelink.SLOW_CYCLE
 EOT = b"\x04"
 MIC_GAIN = {"low": 0.6, "normal": 1.2, "high": 2.4}
@@ -42,6 +42,23 @@ class Mic:
     def close(self):
         self.proc.kill()
         self.proc.wait(timeout=5)
+
+
+class CleanMic(Mic):
+    """For neural voice: sox records at 48 kHz, RNNoise cleans it, 16 kHz comes out."""
+
+    def __init__(self, device, gain=1.2, denoiser=neural.Denoiser):
+        self.clean = denoiser()
+        self.proc = subprocess.Popen(["sox", "-q", "--buffer", "1920", "-t", "alsa", "-r", "48000", "-c", "1", voice.find_device(device, "c") or "default",
+                                      "-t", "raw", "-r", "48000", "-e", "signed", "-b", "16", "-c", "1", "-", "vol", str(gain)], stdout=subprocess.PIPE)
+
+    def read(self, n):
+        data = super().read(3 * n)
+        return None if data is None else self.clean.process(data)
+
+    def close(self):
+        super().close()
+        self.clean.close()
 
 
 class Talker:
@@ -81,8 +98,10 @@ class Talker:
             size, count, c2 = voice.MODES[1 if ec else self.mode]
             if ec:
                 count = voicefec.FRAMES
-            codec = self.codec(c2)
-            mic = self.mic(self.device) if self.gain == "normal" else self.mic(self.device, MIC_GAIN[self.gain])
+            clean = self.mode == voice.NEURAL
+            codec = neural.Neural() if clean else self.codec(c2)
+            make_mic = CleanMic if clean and self.mic is Mic else self.mic
+            mic = make_mic(self.device) if self.gain == "normal" else make_mic(self.device, MIC_GAIN[self.gain])
             need = codec.samples * 2
             self.queue.put(bytes([voice.K_CFG << 4 | self.mode, 0, 0, self.sf, 0x40, self.mode]) + who)
             slow = voicelink.slow_block(self.call, self.peer, self.position, self.heard)

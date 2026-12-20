@@ -18,13 +18,14 @@ import subprocess
 import threading
 import time
 
-from . import voicefec
+from . import neural, voicefec
 
 log = logging.getLogger("voice")
 
 K_CFG, K_VOICE, K_END = 1, 2, 3
 # pager mode -> (bytes per frame, frames per packet, libcodec2 mode number)
-MODES = {0: (8, 8, 0), 1: (6, 8, 1), 2: (6, 4, 5), 3: (8, 4, 2)}
+MODES = {0: (8, 8, 0), 1: (6, 8, 1), 2: (6, 4, 5), 3: (8, 4, 2), 5: (6, 8, None)}
+NEURAL = 5                    # our own mode: neural.py
 PACKET_S = 0.160
 END_SILENCE_S = 1.5
 MAX_GAP = 12                  # lost packets filled with silence; a longer hole is skipped
@@ -98,6 +99,13 @@ def ge_table():
         return None
 
 
+def open_codec(mode, codec=Codec2):
+    """The decoder or encoder for a pager mode: (object, sound rate)."""
+    if mode == NEURAL:
+        return neural.Neural(), neural.RATE
+    return codec(MODES[mode][2]), 8000
+
+
 def faded(pcm, fade):
     s = array.array("h", pcm)
     g0, g1 = fade
@@ -111,8 +119,8 @@ class Speaker:
 
     volume = 1.0                    # the headset volume setting
 
-    def __init__(self, device):
-        self.proc = subprocess.Popen(["sox", "-q", "--buffer", "1024", "-t", "raw", "-r", "8000", "-e", "signed", "-b", "16",
+    def __init__(self, device, rate=8000):
+        self.proc = subprocess.Popen(["sox", "-q", "--buffer", "1024", "-t", "raw", "-r", str(rate), "-e", "signed", "-b", "16",
                                       "-c", "1", "-", "-t", "alsa", "-r", "48000", find_device(device, "p") or "default", "vol", str(self.volume)], stdin=subprocess.PIPE)
 
     def write(self, pcm):
@@ -254,19 +262,20 @@ class Player:
             if mode not in MODES:
                 log.info("voice packet in mode %d (2400 EC is not supported yet)", mode)
                 return over
-            size, count, c2 = MODES[mode]
+            size, count, _ = MODES[mode]
             if len(raw) < 3 + size * count:
                 return over
             if over and (mode != over[0] or seq + MAX_GAP < over[3]):      # another transmission began
                 over = self._finish(over)
             if not over:
-                over = [mode, self.codec(c2), self.speaker(self.device), seq, 0, 0]
+                coder, rate = open_codec(mode, self.codec)
+                over = [mode, coder, self.speaker(self.device) if rate == 8000 else self.speaker(self.device, rate), seq, 0, 0, rate]
             if seq < over[3]:
                 return over                                              # heard already
             gap = min(seq - over[3], MAX_GAP)
             if gap:
                 over[5] += gap
-                over[2].write(bytes(int(gap * PACKET_S * 8000) * 2))
+                over[2].write(bytes(int(gap * PACKET_S * over[6]) * 2))
             over[2].write(b"".join(over[1].decode(raw[3 + i * size:3 + (i + 1) * size]) for i in range(count)))
             over[3], over[4] = seq + 1, over[4] + 1
         return over

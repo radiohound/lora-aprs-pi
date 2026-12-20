@@ -44,7 +44,7 @@ def period_s(mode):
 def decode(mode, packets, total, codec=voice.Codec2, table=voice.ge_table):
     """8 kHz speech for a transmission as it was heard: packets is {number: bytes}."""
     ec = mode == 4
-    c2 = codec(voice.MODES[1 if ec else mode][2])
+    c2 = voice.open_codec(1 if ec else mode, codec)[0]
     out = []
     try:
         silent = bytes(c2.samples * 2)
@@ -120,7 +120,7 @@ class Store:
             with wave.open(path + ".tmp", "wb") as w:
                 w.setnchannels(1)
                 w.setsampwidth(2)
-                w.setframerate(8000)
+                w.setframerate(16000 if mode == voice.NEURAL else 8000)
                 w.writeframes(pcm)
             os.replace(path + ".tmp", path)
         except Exception:                       # the packets are in the .json all the same

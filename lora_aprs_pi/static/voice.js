@@ -8,7 +8,7 @@
   let data = null, listed = "", said = "";
 
   const compass = (deg) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round((deg || 0) / 45) % 8];
-  const modeName = (m) => m === "2400ec" ? "2400 EC" : m;
+  const modeName = (m) => m === "2400ec" ? "2400 EC" : m === "neural" ? "neural 2400" : m;
   const post = (path, body) => api(path, body).then(poll).catch((e) => { $("#v-note").textContent = e.message; });
 
   function view() {
