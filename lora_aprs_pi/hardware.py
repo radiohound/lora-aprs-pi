@@ -29,11 +29,12 @@ LORA_HATS = {"meshadv": {"label": "MeshAdv-Pi HAT"}}
 LORA_MODULES = {
     # Measured on one module, 433.775 MHz, 5 V from a power bank (20 December 2026): chip setting and
     # the power at the antenna connector. Ebyte gives no table. The module never reached 33 dBm: at chip 22
-    # it made 30.3. The curve covers chips 2 to 22; below 2 it is extended at the first slope (a guess),
+    # it made 30.3. The curve covers chips 0 to 22 (every 2 dB to 22); below 0 it is extended at the first slope (a guess),
     # above 22 it stays level. The chip limit is kept at 8, as Ebyte gives no safe drive level.
     "e22_m33s": {"label": "E22-400M33S / E22-900M33S", "about": "33 dBm (2 W) modules.",
                  "pa_gain_db": 13, "max_chip_dbm": 8,
-                 "power_curve": [(2, 15.89), (10, 22.96), (14, 25.84), (18, 28.56), (19, 29.02), (20, 29.52),
+                 "power_curve": [(0, 14.07), (2, 15.89), (4, 17.63), (6, 19.31), (8, 21.09), (10, 22.96),
+                                 (12, 24.32), (14, 25.84), (16, 27.17), (18, 28.56), (19, 29.02), (20, 29.52),
                                  (21, 29.97), (22, 30.27)]},
     "e22_m30s": {"label": "E22-400M30S / E22-900M30S", "about": "30 dBm (1 W) modules.",
                  "pa_gain_db": 8, "max_chip_dbm": 22},

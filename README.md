@@ -437,9 +437,9 @@ approximate; measure your output if it matters.
 the E22-400M33S, and the old rule (chip plus 25 dB) claimed 33 dBm at the chip limit of 8. One
 module, measured at 433.775 MHz on a power bank (20 December 2026), gave:
 
-| Chip setting (dBm) | 2 | 10 | 14 | 18 | 19 | 20 | 21 | 22 |
-|---|---|---|---|---|---|---|---|---|
-| At the antenna (dBm) | 15.9 | 23.0 | 25.8 | 28.6 | 29.0 | 29.5 | 30.0 | 30.3 |
+| Chip setting (dBm) | 0 | 2 | 4 | 6 | 8 | 10 | 12 | 14 | 16 | 18 | 19 | 20 | 21 | 22 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| At the antenna (dBm) | 14.1 | 15.9 | 17.6 | 19.3 | 21.1 | 23.0 | 24.3 | 25.8 | 27.2 | 28.6 | 29.0 | 29.5 | 30.0 | 30.3 |
 
 So at the chip limit of 8 you get about 21 dBm, not 33. The limit stays at 8 because nobody has
 said what the module can take; going higher is for you to decide and measure. The output rose

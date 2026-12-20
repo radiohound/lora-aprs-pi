@@ -147,9 +147,9 @@ class TestPower(unittest.TestCase):
 
     def test_33dbm_module_measured_curve(self):
         p = hardware.PROFILES["meshadv_m33s"]
-        self.assertEqual([hardware.antenna_power(c, p) for c in (2, 10, 18, 22)], [15.9, 23.0, 28.6, 30.3])
-        self.assertEqual(hardware.antenna_power(6, p), 19.4)        # between points
-        self.assertEqual(hardware.antenna_power(8, p), 21.2)        # the chip limit
+        self.assertEqual([hardware.antenna_power(c, p) for c in (0, 2, 10, 16, 22)], [14.1, 15.9, 23.0, 27.2, 30.3])
+        self.assertEqual(hardware.antenna_power(7, p), 20.2)        # between points
+        self.assertEqual(hardware.antenna_power(8, p), 21.1)        # the chip limit
         self.assertEqual(hardware.chip_power(27, p), 8)              # what used to be asked for 27 dBm
         self.assertEqual(hardware.chip_power(16, p), 2)
         self.assertEqual(max(hardware.antenna_by_chip(p)), 8)
