@@ -157,7 +157,8 @@ class TestPower(unittest.TestCase):
     def test_30dbm_module(self):
         p = hardware.PROFILES["meshadv_m30s"]
         self.assertEqual(hardware.chip_power(30, p), 22)
-        self.assertEqual(hardware.chip_power(20, p), 12)
+        self.assertEqual([hardware.antenna_power(c, p) for c in (4, 10, 18, 22)], [17.6, 22.5, 27.7, 29.1])
+        self.assertEqual(hardware.chip_power(20, p), 7)            # measured: chip 7 is about 20 dBm
 
     def test_custom_pins(self):
         p = hardware.resolve({"profile": "custom", "custom": {"cs": 7, "busy": 5, "max_chip_dbm": 14}})

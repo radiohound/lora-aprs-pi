@@ -184,7 +184,7 @@ class PowerAndBandwidthTest(unittest.TestCase):
     def test_other_boards_keep_1_db_steps(self):
         prof = hardware.PROFILES["meshadv_m30s"]
         self.assertIsNone(hardware.power_levels(prof))
-        self.assertEqual(hardware.chip_power(27, prof), 19)
+        self.assertEqual(hardware.chip_power(27, prof), 17)         # from the measured curve (chip 17 is about 27.0)
 
     def test_status_shows_the_level_sent(self):
         from lora_aprs_pi.station import Station

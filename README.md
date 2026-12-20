@@ -427,7 +427,7 @@ amplifier's gain, and never drives the chip above what the module can take:
 | Board | Amplifier | Chip limit | About at the antenna |
 |---|---|---|---|
 | MeshAdv-Pi HAT, E22-400M33S / E22-900M33S | measured, see below | 8 dBm | about 21 dBm (0.13 W) |
-| MeshAdv-Pi HAT, E22-400M30S / E22-900M30S | ~8 dB | 22 dBm | up to 30 dBm (1 W) |
+| MeshAdv-Pi HAT, E22-400M30S / E22-900M30S | measured, see below | 22 dBm | about 29 dBm (0.8 W) |
 
 The default is the 33 dBm module, because it is the safe guess: a 30 dBm
 module set up as a 33 dBm one just runs at low power. The gains are
@@ -445,6 +445,10 @@ So at the chip limit of 8 you get about 21 dBm, not 33. The limit stays at 8 bec
 said what the module can take; going higher is for you to decide and measure. The output rose
 more slowly above chip 18 and was only 0.3 dB higher from 21 to 22, so the supply (a power bank)
 or the module itself may be the limit. Other modules, and a stronger 5 V supply, may differ.
+
+One **M30S** module, measured the same way, gave 17.6 dBm at chip 4, 22.5 at chip 10, 27.7 at chip 18 and 29.1 at
+chip 22: below Ebyte's manual at higher power, and no rise from chip 18 to 22 on the second pass.
+At the same chip setting the two modules matched at low drive; the M33S was about 1 dB stronger near the top.
 
 ## Radio settings
 

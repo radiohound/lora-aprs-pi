@@ -36,8 +36,12 @@ LORA_MODULES = {
                  "power_curve": [(0, 14.07), (2, 15.89), (4, 17.63), (6, 19.31), (8, 21.09), (10, 22.96),
                                  (12, 24.32), (14, 25.84), (16, 27.17), (18, 28.56), (19, 29.02), (20, 29.52),
                                  (21, 29.97), (22, 30.27)]},
+    # One M30S module, measured the same way (20 December 2026). It reads below Ebyte's manual at higher
+    # drive (27.7 at chip 18 where the manual says 30.0) and stops rising near 29.1 at chip 22.
+    # Only four points so far: below chip 4 the curve is extended at the first slope (a guess).
     "e22_m30s": {"label": "E22-400M30S / E22-900M30S", "about": "30 dBm (1 W) modules.",
-                 "pa_gain_db": 8, "max_chip_dbm": 22},
+                 "pa_gain_db": 8, "max_chip_dbm": 22,
+                 "power_curve": [(4, 17.59), (10, 22.53), (18, 27.68), (22, 29.09)]},
 }
 
 PROFILES = {
