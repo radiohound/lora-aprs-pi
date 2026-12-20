@@ -410,7 +410,7 @@ class Station:
         with self.lock:
             prof = config.radio_settings(self.cfg)[0]
             chip = config.radio_settings(self.cfg)[1]["chip_dbm"]
-        out = {"power": {"gain": prof["pa_gain_db"], "max_chip": chip},     # to show antenna power
+        out = {"power": {"gain": prof["pa_gain_db"], "max_chip": chip, "antenna_by_chip": hardware.antenna_by_chip(prof)},
                "enabled": vc["play"], "one_radio": self.one_radio(), "freq_mhz": vc["freq_mhz"], "sf": vc["sf"], "mode": vc["mode"], "settings": vc,
                "stations": stations, "call": self.calls.status(here[:2] if here else None)}
         t, v = self.talker, self.voice
@@ -448,7 +448,7 @@ class Station:
             talker.release()
             self.talker = None
             self.calls.talked()
-            self.calls.sent_voice(sent, power + hardware.resolve(self.cfg["radio"])["pa_gain_db"])
+            self.calls.sent_voice(sent, hardware.antenna_power(power, hardware.resolve(self.cfg["radio"])))
 
     def _loop(self):
         while not self._stop.is_set():

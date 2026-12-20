@@ -27,8 +27,14 @@ _MESHADV = {"spi_bus": 0, "spi_dev": 0, "spi_hz": 2_000_000,
             "cs": 21, "reset": 18, "irq": 16, "busy": 20, "tx_en": 13, "rx_en": 12, "tcxo_volts": 1.8}
 LORA_HATS = {"meshadv": {"label": "MeshAdv-Pi HAT"}}
 LORA_MODULES = {
+    # Measured on one module, 433.775 MHz, 5 V from a power bank (20 December 2026): chip setting and
+    # the power at the antenna connector. Ebyte gives no table. The module never reached 33 dBm: at chip 22
+    # it made 30.3. The curve covers chips 2 to 22; below 2 it is extended at the first slope (a guess),
+    # above 22 it stays level. The chip limit is kept at 8, as Ebyte gives no safe drive level.
     "e22_m33s": {"label": "E22-400M33S / E22-900M33S", "about": "33 dBm (2 W) modules.",
-                 "pa_gain_db": 25, "max_chip_dbm": 8},
+                 "pa_gain_db": 13, "max_chip_dbm": 8,
+                 "power_curve": [(2, 15.89), (10, 22.96), (14, 25.84), (18, 28.56), (19, 29.02), (20, 29.52),
+                                 (21, 29.97), (22, 30.27)]},
     "e22_m30s": {"label": "E22-400M30S / E22-900M30S", "about": "30 dBm (1 W) modules.",
                  "pa_gain_db": 8, "max_chip_dbm": 22},
 }
@@ -206,8 +212,21 @@ def power_levels(prof):
     return sorted(row[0] + prof["pa_gain_db"] for row in lut) if lut else None
 
 
+def _curve_dbm(chip, curve):
+    """Antenna power on a measured curve of (chip, dBm) points: straight lines between them, the first
+    slope continued below the first point, level above the last."""
+    if chip >= curve[-1][0]:
+        return curve[-1][1]
+    i = max(1, next((n for n, (c, _) in enumerate(curve) if c > chip), len(curve) - 1))
+    (c0, p0), (c1, p1) = curve[i - 1], curve[i]
+    return p0 + (chip - c0) * (p1 - p0) / (c1 - c0)
+
+
 def chip_power(antenna_dbm, prof):
     """Chip setting (dBm) for the wanted antenna power, kept inside the safe range."""
+    if prof.get("power_curve"):
+        ok = [c for c in range(CHIP_MIN_DBM, int(prof["max_chip_dbm"]) + 1) if antenna_power(c, prof) <= antenna_dbm + 0.5]
+        return max(ok) if ok else CHIP_MIN_DBM
     want = round(antenna_dbm - prof["pa_gain_db"])
     chip = int(max(CHIP_MIN_DBM, min(prof["max_chip_dbm"], want)))
     if prof.get("tx_lut"):
@@ -217,4 +236,11 @@ def chip_power(antenna_dbm, prof):
 
 def antenna_power(chip_dbm, prof):
     """Approximate power at the antenna for a chip setting."""
+    if prof.get("power_curve"):
+        return round(_curve_dbm(chip_dbm, prof["power_curve"]), 1)
     return chip_dbm + prof["pa_gain_db"]
+
+
+def antenna_by_chip(prof):
+    """The antenna power for each chip setting the board allows, for the web pages."""
+    return {c: antenna_power(c, prof) for c in range(CHIP_MIN_DBM, int(prof["max_chip_dbm"]) + 1)}

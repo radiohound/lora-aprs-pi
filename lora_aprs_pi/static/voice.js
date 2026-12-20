@@ -72,7 +72,8 @@
   function powerLabels() {
     if (!data.power) return;
     for (const select of [form.elements.power_dbm, $("#parrot-power")]) {
-      const at = (o) => Math.min(Number(o.value), data.power.max_chip) + data.power.gain;
+      const at = (o) => { const c = Math.min(Number(o.value), data.power.max_chip), t = data.power.antenna_by_chip;
+        return t && t[c] !== undefined ? t[c] : c + data.power.gain; };
       const seen = new Set([...select.selectedOptions].map(at));
       for (const o of select.options) {
         // written only when it changes: rewriting a list that is open can reset the choice being made

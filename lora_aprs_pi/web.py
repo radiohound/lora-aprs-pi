@@ -139,6 +139,7 @@ class Handler(BaseHTTPRequestHandler):
                     "auto_passcode": igate.passcode(call) if call != "N0CALL" else None,
                     "profiles": {k: {"label": p["label"], "about": p.get("about"), "pa_gain_db": p["pa_gain_db"],
                                      "max_chip_dbm": p["max_chip_dbm"],
+                                     "antenna_by_chip": hardware.antenna_by_chip(p),
                                      "power_levels": hardware.power_levels(p),
                                      "hat": p.get("hat"), "module": p.get("module"), "tried": p.get("tried"),
                                      # a concentrator's extra channels: the reach below and above
