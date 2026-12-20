@@ -75,8 +75,10 @@
       const at = (o) => Math.min(Number(o.value), data.power.max_chip) + data.power.gain;
       const seen = new Set([...select.selectedOptions].map(at));
       for (const o of select.options) {
-        o.textContent = `${at(o)} dBm at the antenna`;
-        o.hidden = !o.selected && seen.has(at(o));          // the radio's power setting caps the higher ones
+        // written only when it changes: rewriting a list that is open can reset the choice being made
+        const text = `${at(o)} dBm at the antenna`, hide = !o.selected && seen.has(at(o));   // the radio's power setting caps the higher ones
+        if (o.textContent !== text) o.textContent = text;
+        if (o.hidden !== hide) o.hidden = hide;
         seen.add(at(o));
       }
     }
