@@ -10,12 +10,22 @@ A LoRa APRS station for a Raspberry Pi with a LoRa HAT, set up from your phone.
   (filled in, off until you tick it).
 - Works as a digipeater: fill-in (WIDE1-1) or wide area (WIDE1-1 and WIDE2-N).
 - Shows when a digipeater repeats your beacon.
+- Sends and receives APRS messages over the air, with acknowledgements and retries
+  ([Messages](#messages)).
+- Can be a Bluetooth LE TNC for a phone APRS app ([details](#bluetooth-le-tnc-phone-aprs-app)).
+- **Voice over LoRa (experimental):** push-to-talk voice with Codec2 through a USB headset,
+  calls with a LoRa APRS pager or T-Deck, and a parrot mode for testing range alone. Between
+  two Pis it has carried voice **29.75 km (18.5 miles)**, line of sight, with 85 to 99% of
+  packets arriving at power from 0.16 W to 1 W ([Voice over LoRa](#voice-over-lora-experimental),
+  [range test](#range-test-2975-km-185-miles)).
+- With a RAK2287 or E106 concentrator, hears SF5 to SF12 at once
+  ([concentrator](#rak2287-concentrator-sf5-to-sf12-at-once)).
 - Everything is set from a web page that works on a phone, with no internet needed.
 - If the Pi has no Ethernet and can't join WiFi, it starts its own hotspot. Join it
   from your phone and the setup page opens by itself.
 
-This version is a beacon station, receiver, receive-only iGate and digipeater.
-Gating messages from APRS-IS back to RF is planned next.
+This version is a beacon station, receiver, receive-only iGate, digipeater, APRS messenger
+and voice station. Gating messages from APRS-IS back to RF is planned next.
 
 **Handheld companion:** [lora-aprs-pager](https://github.com/radiohound/lora-aprs-pager) runs
 LoRa APRS and LoRa Voice on the LilyGO T-LoRa Pager and T-Deck Plus, with the same digipeater
