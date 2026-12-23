@@ -17,6 +17,10 @@ A LoRa APRS station for a Raspberry Pi with a LoRa HAT, set up from your phone.
 This version is a beacon station, receiver, receive-only iGate and digipeater.
 Gating messages from APRS-IS back to RF is planned next.
 
+**Handheld companion:** [lora-aprs-pager](https://github.com/radiohound/lora-aprs-pager) runs
+LoRa APRS and LoRa Voice on the LilyGO T-LoRa Pager and T-Deck Plus, with the same digipeater
+rules as this station.
+
 ## What you need
 
 - A Raspberry Pi with WiFi: Zero 2 W, 3, 4 or 5
