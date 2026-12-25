@@ -29,6 +29,9 @@ NEURAL = 5                    # our own mode: neural.py
 PACKET_S = 0.160
 END_SILENCE_S = 1.5
 MAX_GAP = 12                  # lost packets filled with silence; a longer hole is skipped
+# Silence in front of an error-corrected transmission. A block can be played only when the next packet is in (0.12 s); the rest
+# is slack, so that a late packet does not leave the sound card with nothing and break up the speech.
+EC_SLACK_S = 0.3
 
 
 def find_device(configured, way, proc="/proc/asound"):
@@ -215,6 +218,7 @@ class Player:
                 return
             speaker = self.speaker(self.device) if rate == 8000 else self.speaker(self.device, rate)
             self.ec = [rx, codec or self.codec(MODES[1][2]), speaker, max(0, seq - 1)]
+            speaker.write(bytes(2 * int(EC_SLACK_S * rate)))
         elif not self.ec[0].store(u, crc_good):
             return
         rx = self.ec[0]
