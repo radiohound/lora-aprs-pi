@@ -138,12 +138,32 @@ class Speaker:
             self.proc.kill()
 
 
+class AutoCodec:
+    """voice.mode "auto": neural only when everyone heard lately can play it. A station says so in the packet that opens its
+    transmission (bit NEURAL of the settings byte, which radios ignore), and one that sends neural obviously can. A pager or
+    T-Deck talking by itself does neither, so it brings the choice back to Codec2. A radio that only listens cannot be known."""
+
+    NEURAL = 0x20
+    FORGET_S = 300.0
+
+    def __init__(self):
+        self.heard = {}                                     # call -> (can play neural, when)
+
+    def note(self, call, neural, now):
+        self.heard[call.upper()] = (bool(neural), now)
+
+    def neural(self, now):
+        lately = [can for can, at in self.heard.values() if now - at < self.FORGET_S]
+        return bool(lately) and all(lately)
+
+
 class Player:
     """The radio loop hands packets in; a thread of its own decodes and plays, so the radio never waits."""
 
     def __init__(self, device, codec=Codec2, speaker=Speaker, table=ge_table):
         self.device, self.codec, self.speaker, self.table = device, codec, speaker, table
         self.who = None                 # the call sign from the transmission being heard
+        self.auto = AutoCodec()
         self.heard_at = 0.0
         self.muted = False              # parrot mode: note who is talking, play nothing
         self.ec = None                  # the 2400 EC transmission: [receiver, codec, speaker, next block]
@@ -160,6 +180,12 @@ class Player:
             return False
         if ec or raw[0] >> 4 in (K_CFG, K_VOICE):       # hello, goodbye and reports are not somebody talking
             self.heard_at = time.monotonic()
+        now = time.monotonic()
+        if ec is None and crc_good and raw[0] >> 4 == K_CFG and len(raw) >= 7:       # here, not in the thread: also when muted
+            call = raw[6:].decode("ascii", "replace")
+            self.auto.note(call, raw[4] & AutoCodec.NEURAL or raw[0] & 15 in (NEURAL, voicefec.NEURAL_EC_MODE), now)
+        elif ec is not None and ec["mode"] == voicefec.NEURAL_EC_MODE and self.who:
+            self.auto.note(self.who, True, now)
         if self.muted:
             return True
         try:

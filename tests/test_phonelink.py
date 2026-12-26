@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 
-from lora_aprs_pi import ax25kiss as ax, ble_tnc, phonelink
+from lora_aprs_pi import ax25kiss as ax, ble_tnc, phonelink, voice
 from lora_aprs_pi.station import Station
 
 OPENING = bytes([0x11, 0, 0, 7, 0x60, 1]) + b"N0TEST-7"
@@ -88,6 +88,29 @@ class TestStationWithTheApp(unittest.TestCase):
         self.st._phone_commands()
         self.assertEqual(self.st.ble.said[0][:3], bytes([ord("S"), 0, phonelink.TX_OFF]))
         self.assertEqual(self.st.ble.said[1][:1], b"E")
+
+class TestAutoCodec(unittest.TestCase):
+    def test_neural_only_when_everyone_heard_can(self):
+        a = voice.AutoCodec()
+        self.assertFalse(a.neural(0))
+        a.note("N0TEST-7", True, 0)
+        self.assertTrue(a.neural(10))
+        self.assertFalse(a.neural(301))
+        a.note("N0TEST-9", False, 20)
+        self.assertFalse(a.neural(30))
+        a.note("n0test-9", True, 60)
+        self.assertTrue(a.neural(70))
+
+    def test_the_station_settles_auto(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            st.voice = type("P", (), {"auto": voice.AutoCodec()})()
+            self.assertEqual(st.speech_mode("auto"), "2400ec")
+            st.voice.auto.note("N0TEST-7", True, __import__("time").monotonic())
+            self.assertEqual(st.speech_mode("auto"), "neural-ec")
+            self.assertEqual(st.speech_mode("3200"), "3200")
+            self.assertEqual(st.calls.choose("auto"), "neural-ec")
+            st.voice = None
 
 
 if __name__ == "__main__":

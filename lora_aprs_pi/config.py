@@ -468,7 +468,8 @@ def _check_voice(vc, errs):
             errs["voice." + key] = f"{lo} to {hi}"
     if vc["mic_gain"] not in ("low", "normal", "high"):
         errs["voice.mic_gain"] = "low, normal or high"
-    if "voice.sf" not in errs and not voicecall.keeps_up(vc["sf"], vc["mode"]):
+    modes = ("2400ec", "neural-ec") if vc["mode"] == "auto" else (vc["mode"],)
+    if "voice.sf" not in errs and not all(voicecall.keeps_up(vc["sf"], m) for m in modes):
         errs["voice.sf"] = (f"SF{vc['sf']} is too slow for this speech setting: "
                             "2400 EC, 2400 and 3200 go up to SF7, 1600 up to SF8")
 

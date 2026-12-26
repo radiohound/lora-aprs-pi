@@ -67,6 +67,7 @@ class Station:
         state_dir = os.path.dirname(os.path.abspath(cfg_path))
         self.messenger = messages.Messenger(os.path.join(state_dir, "messages.json"), self._my_call, self._heard_info)
         self.calls = callctl.CallControl(self)
+        self.calls.choose = self.speech_mode
         self.recordings = parrot.Store(os.path.join(state_dir, "recordings"))
         self.calls.store = self.recordings
         self.messenger.control_hook = self.calls.on_control
@@ -406,6 +407,13 @@ class Station:
             return vc["freq_mhz"], vc["sf"]
         return None
 
+    def speech_mode(self, mode):
+        """The speech setting to send with: what voice.mode says, or for "auto" the best that everyone heard lately can play."""
+        if mode != "auto":
+            return mode
+        able = self.simulate or neural.folder()
+        return "neural-ec" if able and self.voice and self.voice.auto.neural(time.monotonic()) else "2400ec"
+
     def talk_start(self):
         """(id, None) when a transmission began, else (None, why not)."""
         state, call_params = self.calls.state(), self.calls.params()
@@ -421,9 +429,10 @@ class Station:
                 return None, "The radio isn't working."
             if state not in (voicecall.IDLE, voicecall.IN_CALL):
                 return None, "Wait for the call to be answered."
-            if vc["mode"] not in talk.MODE_NUMBERS:
-                return None, "voice.mode in the settings file isn't 3200, 2400, 2400ec, 1600, neural or neural-ec."
-            if vc["mode"].startswith("neural") and not (self.simulate or neural.folder()):
+            chosen = self.speech_mode(vc["mode"])
+            if chosen not in talk.MODE_NUMBERS:
+                return None, "voice.mode in the settings file isn't auto, 3200, 2400, 2400ec, 1600, neural or neural-ec."
+            if chosen.startswith("neural") and not (self.simulate or neural.folder()):
                 return None, "Neural voice isn't installed on this Pi."
             if not (self.simulate or voice.find_device(vc["device"], "c")):
                 return None, "No microphone found: plug a USB headset into the Pi."
@@ -434,7 +443,7 @@ class Station:
             if self.voice and self.voice.hearing():
                 return None, "Someone else is talking."
             self._talk_number += 1
-            sf, freq, mode, extra = vc["sf"], vc["freq_mhz"], vc["mode"], {}
+            sf, freq, mode, extra = vc["sf"], vc["freq_mhz"], chosen, {}
             if state == voicecall.IN_CALL:
                 sf, freq, mode = call_params.sf, call_params.mhz, call_params.mode
                 here = self._our_position()
@@ -474,7 +483,7 @@ class Station:
             prof = config.radio_settings(self.cfg)[0]
             chip = config.radio_settings(self.cfg)[1]["chip_dbm"]
         out = {"power": {"gain": prof["pa_gain_db"], "max_chip": chip},     # to show antenna power
-               "enabled": vc["play"], "one_radio": self.one_radio(), "freq_mhz": vc["freq_mhz"], "sf": vc["sf"], "mode": vc["mode"], "settings": vc,
+               "enabled": vc["play"], "one_radio": self.one_radio(), "freq_mhz": vc["freq_mhz"], "sf": vc["sf"], "mode": vc["mode"], "sends": self.speech_mode(vc["mode"]), "settings": vc,
                "stations": stations, "call": self.calls.status(here[:2] if here else None)}
         t, v = self.talker, self.voice
         if not out["enabled"]:

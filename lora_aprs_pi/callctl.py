@@ -97,6 +97,10 @@ class CallControl:
             self.st.voice.muted = self.parrot          # nobody is listening there
         return vc
 
+    @staticmethod
+    def choose(mode):                       # the station replaces it, to settle "auto"
+        return "2400ec" if mode == "auto" else mode
+
     def start(self, to):
         """None, or why the call can't be made."""
         vc = self.configure()
@@ -109,7 +113,7 @@ class CallControl:
             return "That isn't a callsign."
         if to == self.call.me:
             return "That is this station."
-        params = voicecall.Params(vc["freq_mhz"], vc["sf"], voicecall.MODE_RATE.get(vc["mode"], 0))
+        params = voicecall.Params(vc["freq_mhz"], vc["sf"], voicecall.MODE_RATE.get(self.choose(vc["mode"]), 0))
         if not params.valid():
             return "These voice settings can't keep up: check the voice settings."
         with self.lock:

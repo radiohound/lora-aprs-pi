@@ -40,7 +40,7 @@
     const talking = data.state === "talking", hearing = data.state === "hearing";
     const inCall = v === "incall" || v === "calling" || v === "ringing";
     const freq = inCall ? c.freq_mhz : data.freq_mhz, sf = inCall ? c.sf : data.sf, mode = inCall ? c.mode : data.mode;
-    $("#v-channel").textContent = v === "settings" ? "Voice settings" : `${freq.toFixed(3)} MHz · SF${sf} · ${modeName(mode)}`;
+    $("#v-channel").textContent = v === "settings" ? "Voice settings" : `${freq.toFixed(3)} MHz · SF${sf} · ${mode === "auto" ? "auto: " + modeName(data.sends) : modeName(mode)}`;
     let who = "\u00a0", sub = "\u00a0", note = "\u00a0";
     if (v === "ringing") { who = c.peer; sub = "is calling you"; note = `${c.left_s} s`; }
     else if (v === "calling") { who = c.peer; sub = c.state === "calling" ? `Calling… ${c.left_s} s` : "Connecting…"; }
