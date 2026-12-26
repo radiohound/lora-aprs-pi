@@ -103,7 +103,8 @@ class Talker:
             make_mic = CleanMic if clean and self.mic is Mic else self.mic
             mic = make_mic(self.device) if self.gain == "normal" else make_mic(self.device, MIC_GAIN[self.gain])
             need = codec.samples * 2
-            self.queue.put(bytes([voice.K_CFG << 4 | self.mode, 0, 0, self.sf, 0x40, self.mode]) + who)
+            flags = 0x40 | (0x20 if neural.folder() else 0)      # 0x40: slow data follows; 0x20: we can play neural speech
+            self.queue.put(bytes([voice.K_CFG << 4 | self.mode, 0, 0, self.sf, flags, self.mode]) + who)
             slow = voicelink.slow_block(self.call, self.peer, self.position, self.heard)
             silent = bytes(need)
             previous = [bytes(size)] * count

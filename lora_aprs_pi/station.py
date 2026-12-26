@@ -10,7 +10,7 @@ import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, neural, parrot, smartbeacon, talk, voice, voicecall
+from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, neural, parrot, phonelink, smartbeacon, talk, voice, voicecall
 from . import callctl
 from .sx126x import airtime_s
 from .gps import Gps
@@ -82,6 +82,7 @@ class Station:
         self.talker = None                   # the transmission the talk button is holding open
         self._talk_number = 0
         self.ble = None                      # Bluetooth LE TNC for a phone app, when ticked
+        self.phone_voice = phonelink.PhoneVoice()
         self.ble_limit = ax25kiss.SendLimiter()
         self.ble_refused = 0
         self.ble_sent = 0
@@ -180,6 +181,7 @@ class Station:
             bl, call = dict(self.cfg["ble"]), self.cfg["station"]["callsign"]
         self.ble = None
         self._ble_pending = None
+        self.phone_voice.stop()
         if old:
             old.stop()
         if bl["enabled"] and call != "N0CALL":
@@ -206,6 +208,63 @@ class Station:
                 ble.forward(tnc2)
             except Exception:
                 log.exception("could not hand a packet to the Bluetooth TNC")
+
+    # ---- what the LAPRS app asks beside packets (phonelink.py) ----
+
+    def _phone_commands(self):
+        ble, pv = self.ble, self.phone_voice
+        if not ble:
+            return
+        for _ in range(40):
+            body = ble.take_command()
+            if body is None:
+                break
+            what, rest = body[:1], body[1:]
+            with self.lock:
+                cfg = copy.deepcopy(self.cfg)
+            call = cfg["station"]["callsign"]
+            if what == b"V" and len(rest) >= 2:
+                why = phonelink.OK
+                if self.radio is None or self.calls.state() != voicecall.IDLE or (not self.one_radio() and not cfg["voice"]["play"]):
+                    why = phonelink.NO_RADIO         # the gateway board only listens on the voice channel while voice is on
+                elif call == "N0CALL":
+                    why = phonelink.NO_CALL
+                elif cfg["ble"]["tx"] == "off":
+                    why = phonelink.TX_OFF
+                if rest[0] and why == phonelink.OK:
+                    pv.start(8 if len(rest) >= 3 and rest[2] == 8 else 7, time.monotonic())
+                else:
+                    pv.stop()
+                ble.reply(phonelink.answer("S", bytes([pv.on, why]) + call.encode("ascii", "replace")[:9]))
+            elif what == b"T":
+                pv.send(rest, call, time.monotonic())
+            elif what == b"G":
+                ble.reply(phonelink.answer("C", phonelink.settings_text(cfg)))
+            elif what == b"P":
+                ble.reply(phonelink.answer("E", b"Change the Pi's settings on its web page"))
+            elif what == b"B":
+                if cfg["ble"]["tx"] == "off":
+                    said = "Not sent: phones may not transmit (the Pi's settings)"
+                elif call == "N0CALL":
+                    said = "Not sent: the Pi has no call sign"
+                elif pv.on:
+                    said = "Not sent: voice is on"
+                else:
+                    self.beacon_now_flag.set()
+                    said = "Beacon asked for: the Pi sends it"
+                ble.reply(phonelink.answer("M", said.encode("ascii")))
+        if pv.on and (pv.expired(time.monotonic()) or ble.state not in ("listening", "connected")):
+            pv.stop()
+
+    def _phone_voice_send(self):
+        """One of the phone's voice packets per pass, without listening first: push-to-talk."""
+        pv = self.phone_voice
+        if not pv.on or not pv.queue or self.radio is None:
+            return
+        with self.lock:
+            vc = dict(self.cfg["voice"])
+            _, settings = config.radio_settings(self.cfg)
+        self.radio.transmit(pv.queue.popleft(), min(vc["power_dbm"], settings["chip_dbm"]), sf=pv.sf, freq_mhz=vc["freq_mhz"])
 
     def _ble_tick(self):
         """One packet the phone wrote goes on the air, when the rules and the limit allow it. Plain text (type 01) frame."""
@@ -336,6 +395,8 @@ class Station:
         concentrator hears both at once and is never moved."""
         with self.lock:
             vc = self.cfg["voice"]
+        if self.phone_voice.on and self.one_radio():
+            return vc["freq_mhz"], self.phone_voice.sf
         if not vc["play"] or not self.one_radio():
             return None
         if self.calls.state() == voicecall.IN_CALL:
@@ -368,6 +429,8 @@ class Station:
                 return None, "No microphone found: plug a USB headset into the Pi."
             if self.talker:
                 return None, "Already talking."
+            if self.phone_voice.on:
+                return None, "A phone is using voice."
             if self.voice and self.voice.hearing():
                 return None, "Someone else is talking."
             self._talk_number += 1
@@ -465,12 +528,15 @@ class Station:
                 self.calls.tick()
                 if self.radio_dirty:
                     continue
+                self._phone_commands()
                 park = self.voice_park()
                 if park != getattr(self.radio, "parked", None) and hasattr(self.radio, "park"):
                     self.radio.park(park)
 
                 if self.talker:
                     self._talk(self.talker)
+
+                self._phone_voice_send()
 
                 got = self.radio.poll()
                 if got:
@@ -479,7 +545,7 @@ class Station:
                     except Exception:                 # a strange packet must never take the radio down
                         log.exception("could not process a received packet")
 
-                quiet = self.calls.state() != voicecall.IDLE or park is not None     # voice: our own packets wait
+                quiet = self.calls.state() != voicecall.IDLE or park is not None or self.phone_voice.on     # voice: our own packets wait
                 if quiet:
                     pass
                 elif self.beacon_now_flag.is_set():
@@ -492,7 +558,8 @@ class Station:
                         self._status()
                     self._run_digi_jobs()
                 self._messages_tick()
-                self._ble_tick()
+                if not self.phone_voice.on:
+                    self._ble_tick()
                 conn = self.aprsis
                 if conn and conn.logins != self._announced_logins:      # just logged in: position and status now, not later
                     self._announced_logins = conn.logins
@@ -505,7 +572,7 @@ class Station:
                 if events:                           # how long the radio could not listen in this pass
                     events.loop_pass((time.monotonic() - pass_start) * 1000)
 
-                self._stop.wait(0.02)
+                self._stop.wait(0.002 if self.phone_voice.on else 0.02)
             except (RadioError, OSError) as exc:
                 self._radio_failed(str(exc))
             except Exception as exc:              # keep the station alive whatever happens
@@ -529,6 +596,12 @@ class Station:
         speech = raw
         if raw is None:                             # a damaged 2400 EC packet can be repaired
             speech = heard.get("damaged") if heard else getattr(self.radio, "damaged", None)
+        if self.phone_voice.on and speech and not speech.startswith(b"<\xff"):
+            on = heard["freq_mhz"] if heard else (getattr(self.radio, "parked", None) or [self.cfg["radio"]["freq_mhz"]])[0]
+            if abs(on - self.cfg["voice"]["freq_mhz"]) < 0.02:
+                if self.ble:
+                    self.ble.reply(phonelink.heard(speech, rssi, snr, raw is None))
+                return                              # the phone plays it
         if self.voice and speech and not speech.startswith(b"<\xff"):
             on = heard["freq_mhz"] if heard else self.cfg["radio"]["freq_mhz"]
             call = self.calls.params()

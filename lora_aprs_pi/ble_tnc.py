@@ -19,7 +19,7 @@ import subprocess
 import threading
 import time
 
-from . import ax25kiss
+from . import ax25kiss, phonelink
 
 log = logging.getLogger("ble")
 
@@ -56,6 +56,7 @@ class BleTnc:
         self.state = "off"            # off | starting | advertising | connected | listening | unavailable
         self.error = None
         self.from_phone = queue.Queue(maxsize=16)       # TNC2 packets the phone wrote (bytes)
+        self.commands = queue.Queue(maxsize=80)         # command 6 frames of the LAPRS app (phonelink.py)
         self.counts = {"to_phone": 0, "from_phone": 0}
         self._decoder = ax25kiss.KissDecoder()
         self._out = collections.deque()                 # KISS chunks waiting for notification
@@ -105,7 +106,15 @@ class BleTnc:
         frame = ax25kiss.tnc2_to_ax25(tnc2)
         if not frame:
             return
-        kiss = ax25kiss.kiss_encode(frame)
+        self._queue_out(ax25kiss.kiss_encode(frame))
+        self.counts["to_phone"] += 1
+
+    def reply(self, kiss):
+        """An answer to the app (phonelink.py), already a KISS frame."""
+        if self._subscribed:
+            self._queue_out(kiss)
+
+    def _queue_out(self, kiss):
         with self._lock:
             chunk = max(CHUNK_DEFAULT, min(CHUNK_MAX, self._mtu - 3))
             for i in range(0, len(kiss), chunk):
@@ -113,7 +122,6 @@ class BleTnc:
             self._out_bytes += len(kiss)
             while self._out_bytes > OUT_MAX_BYTES and self._out:      # a phone that is not keeping up loses the oldest
                 self._out_bytes -= len(self._out.popleft())
-            self.counts["to_phone"] += 1
         glib = self._glib
         if glib:
             glib.idle_add(self._drain)
@@ -122,6 +130,13 @@ class BleTnc:
         """The next packet the phone wrote (TNC2 bytes), or None."""
         try:
             return self.from_phone.get_nowait()
+        except queue.Empty:
+            return None
+
+    def take_command(self):
+        """The next command 6 frame the app wrote (bytes), or None."""
+        try:
+            return self.commands.get_nowait()
         except queue.Empty:
             return None
 
@@ -396,6 +411,12 @@ class BleTnc:
 
     def _written(self, data):
         for cmd, body in self._decoder.feed(data):
+            if cmd & 0x0F == phonelink.COMMAND and body:
+                try:
+                    self.commands.put_nowait(bytes(body))
+                except queue.Full:
+                    pass                                  # late speech is no use
+                continue
             if cmd & 0x0F != 0:
                 continue                                  # not a data frame (TNC settings and the like): ignored, as the standard says
             text = ax25kiss.ax25_to_tnc2(body)
