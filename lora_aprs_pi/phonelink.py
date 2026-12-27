@@ -1,12 +1,14 @@
 """What the LAPRS phone app asks of the station over the Bluetooth TNC, beside packets: KISS command 6 ("set hardware", which other
 KISS programs ignore), as the radios of github.com/radiohound/lora-aprs-pager do it. The first byte says what:
 
-  phone -> station:  'V' on(1)/off(0) power sf   voice on or off; repeated every few seconds while on
+  phone -> station:  'Q'                        what are you? (protocol version and abilities)
+                     'V' on(1)/off(0) power sf   voice on or off; repeated every few seconds while on
                      'T' packet                  to be sent on the voice channel
                      'G'                         send me the settings
                      'P' name=value lines        change settings (not done from the phone on a Pi: the web page does that)
                      'B'                         send a position beacon now
-  station -> phone:  'S' on(1)/off(0) why, call  answers every 'V'
+  station -> phone:  'Q' name=value lines       the answer to 'Q'
+                     'S' on(1)/off(0) why, call  answers every 'V'
                      'R' rssi snr*4 packet       heard on the voice channel ('D': the same, but it failed the radio's checksum)
                      'C' name=value lines        the settings
                      'E' text                    why a 'P' was refused
@@ -18,6 +20,8 @@ import collections
 from . import ax25kiss
 
 COMMAND = 0x06
+PROTO = 1                          # the version query's: the same number as the radios' (src/bleversion.h)
+CAPS = "get,beacon,voice"          # settings are read only here; no shared inbox, no iGate from the phone
 OK, NO_CALL, TX_OFF, NO_RADIO = 0, 1, 2, 3
 KEEPALIVE_S = 20.0                 # no 'V' for this long: back to APRS
 MAX_OVER_S = 35.0                  # one transmission; the app stops itself at 30 s
@@ -97,6 +101,10 @@ def answer(letter, body=b""):
 def heard(packet, rssi, snr, damaged=False):
     signed = lambda v: int(max(-127, min(127, v))) & 0xFF
     return answer("D" if damaged else "R", bytes([signed(rssi), signed(snr * 4)]) + packet)
+
+
+def version_text(version):
+    return ("proto=%d\nradio=pi\nfw=%s\ncaps=%s\n" % (PROTO, version, CAPS)).encode("ascii")
 
 
 def settings_text(cfg):

@@ -27,6 +27,11 @@ class FakeBle(ble_tnc.BleTnc):
             self._written(bytes(k))
 
 
+class TestVersion(unittest.TestCase):
+    def test_answer(self):
+        self.assertEqual(phonelink.version_text("9.9"), b"proto=1\nradio=pi\nfw=9.9\ncaps=get,beacon,voice\n")
+
+
 class TestGate(unittest.TestCase):
     def test_a_transmission_opens_with_our_call(self):
         g = phonelink.Gate()

@@ -224,7 +224,9 @@ class Station:
             with self.lock:
                 cfg = copy.deepcopy(self.cfg)
             call = cfg["station"]["callsign"]
-            if what == b"V" and len(rest) >= 2:
+            if what == b"Q":
+                ble.reply(phonelink.answer("Q", phonelink.version_text(VERSION)))
+            elif what == b"V" and len(rest) >= 2:
                 why = phonelink.OK
                 if self.radio is None or self.calls.state() != voicecall.IDLE or (not self.one_radio() and not cfg["voice"]["play"]):
                     why = phonelink.NO_RADIO         # the gateway board only listens on the voice channel while voice is on
