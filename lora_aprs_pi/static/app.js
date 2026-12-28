@@ -129,9 +129,11 @@ function renderStatus(s) {
 
   const c = s.counts;
   $("#s-counts").textContent =
-    `${c.rx_ok} received, ${c.rx_dropped} dropped` + (c.crc ? ` (${c.crc} damaged: failed the CRC)` : "") + `, ${c.tx} sent, ${c.repeated} repeated, ${c.gated} gated`;
+    `${c.rx_ok} received, ${c.rx_dropped} dropped` + (c.crc ? ` (${c.crc} damaged: failed the CRC)` : "") + `, ${c.tx} sent, ${c.repeated} repeated, ${c.gated} gated`
+    + (c.channel_busy || c.cancelled ? `; channel busy ${c.channel_busy} times, gave up ${c.gave_up}, ${c.cancelled} repeats cancelled` : "");
   const dg = s.digi;
   $("#s-digi").textContent = { off: "Off", "fill-in": "Fill-in (WIDE1-1)", wide: "Wide area (WIDE1-1 and WIDE2-N)" }[dg.mode]
+    + (dg.mode !== "off" && dg.timing !== "standard" ? `, ${dg.timing}` : "")
     + (dg.waiting ? `, ${dg.waiting} waiting to go out` : "");
 
   const ig = s.igate;
@@ -180,7 +182,10 @@ function renderStatus(s) {
   const sbText = !sb ? "" : !sb.on ? ` Smart Beaconing is ticked but ${sb.note}.`
     : sb.speed_mph == null ? ` Smart Beaconing: no moving GPS fix, so one every ${inMinutes(sb.every_s)}.`
     : ` Smart Beaconing: ${sb.speed_mph} mph` + (sb.course != null ? ` heading ${sb.course}°` : "")
-      + `, one about every ${inMinutes(sb.every_s)}` + (sb.last_reason === "turn" ? ", the last one for a turn." : ".");
+      + `, one about every ${inMinutes(sb.every_s)}` + (sb.last_reason === "turn" ? ", the last one for a turn." : ".")
+      + (sb.fast_limited ? ` The fast rate is held to ${inMinutes(sb.fast_s)} because of the radio's slow speed (30 air times).` : "")
+      + (sb.last_reason && sb.last_reason.startsWith("retry") ? " The last one was a retry: no digipeater had repeated the one before." : "")
+      + (sb.heard && sb.heard.retry_on && sb.heard.unheard_in_a_row >= 2 ? " Nobody has repeated the last two beacons, so no retries until one is heard." : "");
   $("#s-beacon").textContent = (b.enabled
     ? `Next beacon in ${inMinutes(b.next_in_s)}.` : "Automatic beacons are off.")
     + sbText + (st.next_in_s != null ? ` Next status message in ${inMinutes(st.next_in_s)}.` : "");

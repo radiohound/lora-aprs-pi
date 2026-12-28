@@ -39,8 +39,11 @@ DEFAULTS = {
         "sb_turn_min_deg": 25,        # a turn of at least this many degrees ...
         "sb_turn_slope": 255,         # ... plus this / speed in mph (looser when slow)
         "sb_turn_time_s": 15,         # never two beacons closer than this
+        "sb_heard_retry": False,      # Smart Beaconing: one more beacon soon when no digipeater repeated the last one
+        "sb_airtime_limits": False,   # Smart Beaconing: hold the fast rate and the gap to multiples of the packet's air time
     },
     "radio": {
+        "listen_first": False,        # listen before talk (SX126x boards only; a concentrator cannot)
         "profile": hardware.DEFAULT_PROFILE,
         "freq_mhz": 433.775,
         "sf": 12,
@@ -56,6 +59,7 @@ DEFAULTS = {
     },
     "digi": {
         "mode": "off",                # off | fill-in | wide
+        "timing": "standard",         # standard: repeat after 0.5 to 2 s | late | early: scaled to air time (see README)
     },
     "igate": {
         "enabled": False,
@@ -142,10 +146,24 @@ def load(path):
     cfg = copy.deepcopy(DEFAULTS)
     try:
         with open(path) as f:
-            _merge(cfg, json.load(f))
+            saved = json.load(f)
+        _merge(cfg, saved)
+        _from_test_build(cfg, saved)
     except FileNotFoundError:
         pass
     return cfg
+
+
+def _from_test_build(cfg, saved):
+    """A file from the 2026-11 test build (it has digi.timing late or early but not the switches added since) keeps what that
+    build always did: listen before talk, and the air-time limits of Smart Beaconing."""
+    part = lambda name: saved.get(name) if isinstance(saved.get(name), dict) else {}
+    if part("digi").get("timing") not in ("early", "late"):
+        return
+    if "listen_first" not in part("radio"):
+        cfg["radio"]["listen_first"] = True
+    if "sb_airtime_limits" not in part("beacon"):
+        cfg["beacon"]["sb_airtime_limits"] = True
 
 
 def save(path, cfg):
@@ -155,8 +173,18 @@ def save(path, cfg):
     with open(tmp, "w") as f:
         json.dump(cfg, f, indent=2)
         f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())      # the data is on the card before the rename: a power cut then leaves the old or the new file, never an empty one
     os.chmod(tmp, 0o600)          # it holds the WiFi and settings passwords
     os.replace(tmp, path)
+    try:
+        dirfd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(dirfd)       # and the rename itself
+        finally:
+            os.close(dirfd)
+    except OSError:
+        pass
 
 
 def update(cfg, changes):
@@ -291,6 +319,9 @@ def check(cfg):
     if not PATH_RE.match(bc["path"]) or not _wide_ok(bc["path"]):
         errs["beacon.path"] = "Like WIDE1-1 or WIDE1-1,WIDE2-1, or empty"
     bc["smart_beaconing"] = bool(bc["smart_beaconing"])
+    bc["sb_heard_retry"] = bool(bc["sb_heard_retry"])
+    bc["sb_airtime_limits"] = bool(bc["sb_airtime_limits"])
+    cfg["radio"]["listen_first"] = bool(cfg["radio"]["listen_first"])
     for key, lo, hi, msg in (("sb_slow_min", 1, 120, "Minutes, 1 to 120"), ("sb_fast_s", 10, 600, "Seconds, 10 to 600"),
                              ("sb_low_mph", 1, 30, "mph, 1 to 30"), ("sb_high_mph", 5, 200, "mph, 5 to 200"),
                              ("sb_turn_min_deg", 5, 90, "Degrees, 5 to 90"), ("sb_turn_slope", 0, 1000, "0 to 1000"),
@@ -376,6 +407,8 @@ def check(cfg):
 
     if cfg["digi"]["mode"] not in ("off", "fill-in", "wide"):
         errs["digi.mode"] = "Choose a digipeater mode"
+    if cfg["digi"]["timing"] not in ("standard", "early", "late"):
+        errs["digi.timing"] = "Choose standard, early or late"
     if cfg["digi"]["mode"] != "off" and st["callsign"] == "N0CALL":
         errs["station.callsign"] = "Enter your callsign to use the digipeater"
 

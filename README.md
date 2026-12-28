@@ -425,8 +425,21 @@ Choose under Settings → Digipeater:
   path that breaks the WIDEn-N rule. Bigger floods (`WIDE3`+) are not served.
 - `NOGATE` and `RFONLY` packets **are** repeated: those words mean "keep it on
   RF", not "don't repeat".
-- A repeat waits a random 0.5 to 2 seconds, so digipeaters that heard the same
-  packet don't all transmit at once.
+- With Timing on **Standard** (the default) a repeat waits a random 0.5 to 2 seconds, so digipeaters that
+  heard the same packet don't all transmit at once.
+
+## Optional radio behaviour
+
+All off by default, so a station that upgrades transmits as before. None of these has had a proper
+on-air test yet.
+
+| Setting | What it does |
+| --- | --- |
+| Radio → **Listen before talk** | Beacons, status messages, repeats, messages and phone packets wait for a free channel (two free channel checks in a row); after 10 seconds busy a repeat is dropped and the others are tried again later. Voice does not wait. HAT and module boards only: **a concentrator (gateway) board cannot check the channel**, so the box does nothing there. |
+| Digipeater → Timing **Late** | Repeats after about 1.4 to 2.4 packet air times, and drops its repeat if another digipeater is heard repeating the packet first. |
+| Digipeater → Timing **Early** | For a high site: repeats within 0.2 air times and never drops its repeat. |
+| Beacon → Smart Beaconing → **Send one more beacon when nobody repeated the last one** | One retry 15 to 30 seconds later; none after two unrepeated beacons in a row. |
+| Beacon → Smart Beaconing → **Slow down on a slow radio** | The fast rate is never faster than 30 air times, and beacons are at least 8 air times apart. |
 
 ## Hearing your beacon repeated
 
