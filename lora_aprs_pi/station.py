@@ -448,6 +448,8 @@ class Station:
             sf, freq, mode, extra = vc["sf"], vc["freq_mhz"], chosen, {}
             if state == voicecall.IN_CALL:
                 sf, freq, mode = call_params.sf, call_params.mhz, call_params.mode
+                if vc["mode"] == "auto" and mode == "2400ec" and sf == 7:
+                    mode = chosen             # the call's sound, neural once the other station has shown it can play it
                 here = self._our_position()
                 if vc["record"] and self.gps_now()[1] is None:
                     here = None                      # testing: never send a position we aren't at

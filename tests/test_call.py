@@ -168,6 +168,23 @@ class TwoStations(unittest.TestCase):
         for s in self.stations:                                   # nothing of it shows in Messages
             self.assertEqual(s.messenger.messages, [])
 
+    def test_auto_goes_neural_in_a_call(self):
+        a, b = self.stations
+        a.cfg["voice"]["mode"] = "auto"
+        self.assertIsNone(a.calls.start("K6ATV-4"))
+        self.assertTrue(wait(lambda: b.calls.state() == voicecall.RINGING))
+        b.calls.answer()
+        self.assertTrue(wait(lambda: a.calls.state() == b.calls.state() == voicecall.IN_CALL))
+        for heard, mode in ((False, "2400ec"), (True, "neural-ec")):
+            if heard:
+                a.voice.auto.note("K6ATV-4", True, time.monotonic())
+            ident, why = a.talk_start()
+            self.assertIsNone(why)
+            self.assertEqual(a.talker.mode, voicefec.NEURAL_EC_MODE if mode == "neural-ec" else voicefec.EC_MODE)
+            a.talk_stop(ident)
+            self.assertTrue(wait(lambda: a.talker is None))
+        b.calls.end()
+
     def test_a_lost_hello(self):
         a, b = self.stations
         radio, send = a.radio, a.radio.transmit
