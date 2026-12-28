@@ -38,7 +38,7 @@ rules as this station.
 - One of these radios:
   - A [MeshAdv-Pi HAT](https://github.com/chrismyers2000/MeshAdv-Pi-Hat) with an Ebyte
     E22-400M30S / E22-900M30S (1 W) or E22-400M33S / E22-900M33S (2 W) module
-  - A gateway HAT (RAK, Seeed, Elecrow or Nebra Pi HAT) with a RAK2287 (433 MHz, SPI) or
+  - A gateway HAT (RAK, Seeed, Elecrow or Nebra Pi HAT) with a RAK2287L (433 MHz, SPI) or
     E106-433G27P2 module
   - A Nebra Outdoor Gen 1 miner with one of those two gateway modules
   - Another SX1262 / SX1268 board whose pins you can enter
@@ -115,8 +115,8 @@ second a gateway HAT.
 | Board | Modules |
 |---|---|
 | MeshAdv-Pi HAT | E22-400M33S / E22-900M33S, or E22-400M30S / E22-900M30S |
-| RAK, Seeed, Elecrow or Nebra Pi HAT | RAK2287 (433 MHz, SPI) or E106-433G27P2 |
-| Nebra Outdoor Gen 1 miner | RAK2287 (433 MHz, SPI) or E106-433G27P2 |
+| RAK, Seeed, Elecrow or Nebra Pi HAT | RAK2287L (433 MHz, SPI) or E106-433G27P2 |
+| Nebra Outdoor Gen 1 miner | RAK2287L (433 MHz, SPI) or E106-433G27P2 |
 | Other board | None: you enter the pins of your SX1262 or SX1268 board |
 
 - **Choose the right E22.** The two E22 choices now differ only in their measured power tables, and both

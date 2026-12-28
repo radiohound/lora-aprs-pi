@@ -178,7 +178,7 @@ class PowerAndBandwidthTest(unittest.TestCase):
     prof = hardware.PROFILES["rak2287_433"]
 
     def test_only_table_levels(self):
-        for asked, sent in ((-20, -6), (2, 0), (19, 16), (20, 20), (22, 20), (24, 23), (40, 27)):
+        for asked, sent in ((-20, -1), (0, 0), (2, 2), (5, 5), (6, 6), (9, 9), (12, 9), (40, 9)):
             self.assertEqual(hardware.chip_power(asked, self.prof), sent, asked)
 
     def test_other_boards_keep_1_db_steps(self):
@@ -190,9 +190,9 @@ class PowerAndBandwidthTest(unittest.TestCase):
         from lora_aprs_pi.station import Station
         with tempfile.TemporaryDirectory() as d:
             st = Station(os.path.join(d, "config.json"), simulate=True)
-            self.assertEqual(st.change_settings({"radio": {"profile": "rak2287_433", "power_dbm": 22}}), {})
+            self.assertEqual(st.change_settings({"radio": {"profile": "rak2287_433", "power_dbm": 7}}), {})
             s = st.status()
-            self.assertEqual(s["radio"]["antenna_dbm"], 20)
+            self.assertEqual(s["radio"]["antenna_dbm"], 7)
 
     def test_62_5_khz_refused_for_the_concentrator_only(self):
         for profile, refused in (("rak2287_433", True), ("meshadv_m33s", False)):
@@ -207,7 +207,7 @@ class HatAndModuleTest(unittest.TestCase):
     def test_saved_names_still_mean_the_same_boards(self):
         rak, nebra = hardware.PROFILES["rak2287_433"], hardware.PROFILES["nebra_e106_433"]
         self.assertEqual((rak["spi_bus"], rak["spi_dev"], rak["reset"], rak["power_en"], rak["max_chip_dbm"]),
-                         (0, 0, 17, -1, 27))
+                         (0, 0, 17, -1, 9))
         self.assertEqual((nebra["spi_bus"], nebra["spi_dev"], nebra["reset"], nebra["power_en"],
                           nebra["max_chip_dbm"]), (1, 2, 38, -1, 24))
 
@@ -286,7 +286,7 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(self.gpio.writes, [(17, 0), (17, 1), (17, 0)])   # RAK: pulse high
         args = open(self.args).read()
         for part in ("--center 433975000", "--chan 433775000", "--radio sx1250", "--sf-min 5",
-                     "--sf-max 12", "--tx-min 433050000", "--lut -6:0:0,"):
+                     "--sf-max 12", "--tx-min 433050000", "--lut -1:0:0,"):
             self.assertIn(part, args)
 
     def _begin_as(self, profile, model):
