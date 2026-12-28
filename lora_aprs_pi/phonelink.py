@@ -45,6 +45,9 @@ class Gate:
         kind = p[0] >> 4
         if self.open and now - self.last > OVER_GAP_S:
             self.open = False
+        if kind in (5, 6) and 6 <= n <= 12:     # a call's notices, outside a transmission: goodbye, and "on the voice channel"
+            theirs = bytes(p[3:]).decode("ascii", "replace").split("-")[0].upper()
+            return call != "N0CALL" and theirs == call.split("-")[0].upper()
         if kind == 1 and 7 <= n <= 15:
             theirs = bytes(p[6:]).decode("ascii", "replace").split("-")[0].upper()
             if call == "N0CALL" or theirs != call.split("-")[0].upper():

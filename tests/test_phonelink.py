@@ -33,6 +33,14 @@ class TestVersion(unittest.TestCase):
 
 
 class TestGate(unittest.TestCase):
+    def test_call_notices(self):
+        g = phonelink.Gate()
+        self.assertTrue(g.allow(bytes([0x50, 0, 0]) + b"N0ABC-7", "N0ABC-4", 1.0))
+        self.assertTrue(g.allow(bytes([0x60, 0, 0]) + b"N0ABC", "N0ABC", 1.0))
+        self.assertFalse(g.allow(bytes([0x50, 0, 0]) + b"N0XYZ", "N0ABC", 1.0))
+        self.assertFalse(g.allow(bytes([0x50, 0, 0]) + b"N0ABC", "N0CALL", 1.0))
+        self.assertFalse(g.open)
+
     def test_a_transmission_opens_with_our_call(self):
         g = phonelink.Gate()
         self.assertFalse(g.allow(SPEECH, "N0TEST-9", 0))
