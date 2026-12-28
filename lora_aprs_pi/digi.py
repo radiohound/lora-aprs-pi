@@ -34,6 +34,14 @@ def _clamp(v, top=RXT_MAX):
     return max(0, min(top, int(round(v))))
 
 
+def rxt_signal(tuple4):
+    """A relay's report back in dBm and dB: (RSSI, SNR), or None when the relay gave none: a value of 90 or more is
+    "not measured" (93) or unknown (spec 12), not a signal."""
+    if tuple4[0] >= 90 or tuple4[1] >= 90:
+        return None
+    return tuple4[0] - 130, tuple4[1] * 0.5 - 24
+
+
 def rxt_tuple(rssi, snr, freq_offset_hz, tth_ms, sf, bw_khz):
     """Four bytes. A value the radio did not give is 93, "not measured". SNR stops at 88: 89 is proposed as unmeasured."""
     if freq_offset_hz is None:

@@ -332,8 +332,29 @@ class TestStation(unittest.TestCase):
             cfg = config.load(path)
             self.assertEqual((cfg["station"]["callsign"], cfg["beacon"]["interval_min"]), ("N0TST-3", 20))
             self.assertEqual(cfg["beacon"]["format"], "standard")      # an unknown format never sends LACF
-            self.assertNotIn("auto_reduce_power", cfg["beacon"])
+            self.assertTrue(cfg["beacon"]["auto_reduce_power"])           # a saved choice carries over
+            self.assertEqual(cfg["digi"]["timing"], "standard")
+            self.assertFalse(cfg["radio"]["listen_first"])
             self.assertEqual(config.check(cfg), {})
+
+    def test_settings_from_the_2026_11_16_build_carry_over(self):
+        saved = {"station": {"callsign": "N0TST-3"},
+                 "beacon": {"enabled": True, "latitude": 37.07, "longitude": -121.56, "format": "lacf3", "auto_reduce_power": True,
+                            "sb_turn_min_deg": 28, "sb_turn_slope": 240, "sb_heard_retry": False},
+                 "digi": {"mode": "wide", "timing": "early"}}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "config.json")
+            with open(path, "w") as f:
+                json.dump(saved, f)
+            cfg = config.load(path)
+            self.assertEqual(config.check(cfg), {})
+            self.assertTrue(cfg["radio"]["listen_first"])                 # that build always listened first
+            self.assertTrue(cfg["beacon"]["sb_airtime_limits"])
+            config.save(path, cfg)
+            again = config.load(path)
+        for section, values in saved.items():
+            for key, value in values.items():
+                self.assertEqual(again[section][key], value, f"{section}.{key}")
 
     def test_bad_settings_rejected_and_not_saved(self):
         errs = self.st.change_settings({"radio": {"freq_mhz": "abc"}})

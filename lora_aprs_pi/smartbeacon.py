@@ -1,8 +1,9 @@
 """Smart Beaconing for a moving tracker.
 
 This uses the methods of SmartBeaconing, the algorithm devised by Tony Arnerich, KD7TA, and
-Steve Bragg, KA9MVA, for the HamHUD, and used by most APRS trackers since. The rules and the
-standard settings are theirs; this code is written fresh from the published description.
+Steve Bragg, KA9MVA, for the HamHUD, and used by most APRS trackers since. The rules are theirs; this code
+is written fresh from the published description. The default settings are this station's own choice for a car
+(published radio defaults are about 30 min / 120 s / 5 and 70 mph / 28 degrees / 30 s), not the originals.
 
 From the GPS speed and heading:
   - stopped or slow (below the low speed): a beacon every "slow rate"
@@ -18,9 +19,10 @@ From the GPS speed and heading:
 MPH_PER_KNOT = 1.15078
 
 
-def rate_s(bc, speed_mph):
-    """Seconds between beacons at this speed."""
-    slow, fast = bc["sb_slow_min"] * 60, bc["sb_fast_s"]
+def rate_s(bc, speed_mph, fast_floor_s=0):
+    """Seconds between beacons at this speed. fast_floor_s keeps the fast rate from being faster than the radio can carry
+    (the station passes a number of air times); the rates in between follow the fast rate."""
+    slow, fast = bc["sb_slow_min"] * 60, max(bc["sb_fast_s"], fast_floor_s)
     low, high = bc["sb_low_mph"], bc["sb_high_mph"]
     if speed_mph is None or speed_mph < low:
         return slow
@@ -44,13 +46,13 @@ class SmartBeacon:
         self.last_course = None
         self.reason = None
 
-    def due(self, bc, now, speed_mph, course):
+    def due(self, bc, now, speed_mph, course, fast_floor_s=0):
         """True when a beacon should go now. speed_mph/course are None without a moving fix."""
         if self.last_time is None:
             self.reason = "first beacon"
             return True
         since = now - self.last_time
-        if since >= rate_s(bc, speed_mph):
+        if since >= rate_s(bc, speed_mph, fast_floor_s):
             self.reason = "time"
             return True
         if (speed_mph is not None and speed_mph >= bc["sb_low_mph"] and course is not None
@@ -65,7 +67,7 @@ class SmartBeacon:
         if course is not None:
             self.last_course = course
 
-    def next_in_s(self, bc, now, speed_mph):
+    def next_in_s(self, bc, now, speed_mph, fast_floor_s=0):
         if self.last_time is None:
             return 0
-        return max(0, round(self.last_time + rate_s(bc, speed_mph) - now))
+        return max(0, round(self.last_time + rate_s(bc, speed_mph, fast_floor_s) - now))

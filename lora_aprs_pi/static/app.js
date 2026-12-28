@@ -123,16 +123,35 @@ function renderStatus(s) {
     $("#s-noise").className = loud ? "bad" : "";
   }
   $("#s-board").textContent = r.board;
-  $("#s-power").textContent = `About ${r.antenna_dbm} dBm at the antenna (chip set to ${r.chip_dbm} dBm)`;
+  const apNow = s.beacon.auto_power;
+  if (apNow.on && apNow.level_dbm < apNow.max_dbm) {
+    $("#s-power").textContent =
+      `Beacons now about ${apNow.level_dbm} dBm at the antenna (auto reduced). Set maximum ${r.antenna_dbm} dBm, used for repeats.`;
+  } else {
+    $("#s-power").textContent = `About ${r.antenna_dbm} dBm at the antenna (chip set to ${r.chip_dbm} dBm)`;
+  }
+  // Next to the power box in Settings: the box is the maximum; say what beacons actually use.
+  const pn = $("#power-now");
+  pn.hidden = !apNow.on;
+  if (apNow.on) pn.textContent = apNow.level_dbm < apNow.max_dbm
+    ? `Auto reduced power is on: beacons are going out at about ${apNow.level_dbm} dBm right now. This box is the maximum.`
+    : `Auto reduced power is on: beacons are at the maximum right now. This box is the maximum.`;
+  const ap = s.beacon.auto_power;
+  $("#s-autopower-row").hidden = !ap.on;
+  if (ap.on) $("#s-autopower").textContent =
+    `Auto reduced: about ${ap.level_dbm} dBm at the antenna (set maximum ${ap.max_dbm} dBm). ${ap.note}.`;
+
 
   const g = s.gps;
   renderGps(g);
 
   const c = s.counts;
   $("#s-counts").textContent =
-    `${c.rx_ok} received, ${c.rx_dropped} dropped` + (c.crc ? ` (${c.crc} damaged: failed the CRC)` : "") + `, ${c.tx} sent, ${c.repeated} repeated, ${c.gated} gated`;
+    `${c.rx_ok} received, ${c.rx_dropped} dropped` + (c.crc ? ` (${c.crc} damaged: failed the CRC)` : "") + `, ${c.tx} sent, ${c.repeated} repeated, ${c.gated} gated`
+    + (c.channel_busy || c.cancelled ? `; channel busy ${c.channel_busy} times, gave up ${c.gave_up}, ${c.cancelled} repeats cancelled` : "");
   const dg = s.digi;
   $("#s-digi").textContent = { off: "Off", "fill-in": "Fill-in (WIDE1-1)", wide: "Wide area (WIDE1-1 and WIDE2-N)" }[dg.mode]
+    + (dg.mode !== "off" && dg.timing !== "standard" ? `, ${dg.timing}` : "")
     + (dg.waiting ? `, ${dg.waiting} waiting to go out` : "");
 
   const ig = s.igate;
@@ -181,7 +200,10 @@ function renderStatus(s) {
   const sbText = !sb ? "" : !sb.on ? ` Smart Beaconing is ticked but ${sb.note}.`
     : sb.speed_mph == null ? ` Smart Beaconing: no moving GPS fix, so one every ${inMinutes(sb.every_s)}.`
     : ` Smart Beaconing: ${sb.speed_mph} mph` + (sb.course != null ? ` heading ${sb.course}°` : "")
-      + `, one about every ${inMinutes(sb.every_s)}` + (sb.last_reason === "turn" ? ", the last one for a turn." : ".");
+      + `, one about every ${inMinutes(sb.every_s)}` + (sb.last_reason === "turn" ? ", the last one for a turn." : ".")
+      + (sb.fast_limited ? ` The fast rate is held to ${inMinutes(sb.fast_s)} because of the radio's slow speed (30 air times).` : "")
+      + (sb.last_reason && sb.last_reason.startsWith("retry") ? " The last one was a retry: no digipeater had repeated the one before." : "")
+      + (sb.heard && sb.heard.retry_on && sb.heard.unheard_in_a_row >= 2 ? " Nobody has repeated the last two beacons, so no retries until one is heard." : "");
   $("#s-beacon").textContent = (b.enabled
     ? `Next beacon in ${inMinutes(b.next_in_s)}.` : "Automatic beacons are off.")
     + sbText + (st.next_in_s != null ? ` Next status message in ${inMinutes(st.next_in_s)}.` : "");
@@ -274,6 +296,7 @@ function heardItem(e) {
   }
   if (e.dir === "tx" && e.channel) what.push(`SF${e.sf} on ${e.freq_mhz.toFixed(3)} MHz (channel ${e.channel})`);
   if (e.dir === "tx" && e.airtime_ms) what.push(`${e.airtime_ms} ms on air`);
+  if (e.dir === "tx" && e.power_dbm !== undefined && e.power_dbm !== null) what.push(`about ${e.power_dbm} dBm`);
   if (e.type && e.text) what.push(e.type);
   if (e.type === "message" && e.addressee) what.push(`to ${e.addressee}`);
   if (e.distance_km !== undefined) what.push(`${e.distance_km} km at ${e.bearing}°`);
@@ -286,6 +309,12 @@ function heardItem(e) {
   w.append(what.join(", "));
   li.append(w);
 
+  if (e.power_next) li.append(el("div", "comment good",
+    e.power_next.to < e.power_next.from
+      ? `Auto reduced power: next beacon about ${e.power_next.to} dBm (this one went out at ${e.power_next.from} dBm).`
+      : e.power_next.to > e.power_next.from
+        ? `Auto reduced power: next beacon back up to about ${e.power_next.to} dBm (this one went out at ${e.power_next.from} dBm).`
+        : `Auto reduced power: next beacon stays at about ${e.power_next.to} dBm.`));
   if (e.error) li.append(el("div", "comment bad", e.error));
   else if (e.comment) li.append(el("div", "comment", e.comment));
   if (e.text) {

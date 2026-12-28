@@ -4,6 +4,8 @@ After=network.target NetworkManager.service bluetooth.service
 Wants=NetworkManager.service
 
 [Service]
+Environment=PYTHONFAULTHANDLER=1
+# a crash in native code (a segmentation fault) then prints a Python traceback into the journal
 # Runs as root: it needs SPI, GPIO, port 80 and NetworkManager control.
 WorkingDirectory=/opt/lora-aprs-pi
 ExecStart=/usr/bin/python3 -m lora_aprs_pi --config /etc/lora-aprs-pi/config.json

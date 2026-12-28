@@ -27,6 +27,7 @@
       <div><dt>Noise floor</dt><dd id="s-noise">–</dd></div>
       <div><dt>Board</dt><dd id="s-board">–</dd></div>
       <div><dt>Power</dt><dd id="s-power">–</dd></div>
+      <div id="s-autopower-row" hidden><dt>Beacon power</dt><dd id="s-autopower">–</dd></div>
       <div><dt>LACF 3</dt><dd id="s-lacf">–</dd></div>
       <div><dt>GPS</dt><dd id="s-gps">–</dd></div>
       <div><dt>APRS-IS</dt><dd id="s-igate">–</dd></div>
@@ -280,6 +281,14 @@
           Beacons from the GPS also carry speed and heading. Uses the SmartBeaconing method by
           Tony Arnerich, KD7TA, and Steve Bragg, KA9MVA.</p>
         <div id="sb-settings" class="grid" hidden>
+          <label class="check"><input type="checkbox" name="beacon.sb_airtime_limits"> Slow down on a slow radio (air-time limits)</label>
+          <label class="check"><input type="checkbox" name="beacon.sb_heard_retry"> Send one more beacon when nobody repeated the last one</label>
+          <p class="hint">After each beacon the station listens for a digipeater repeating it. If none does within a few packet air times,
+            it sends one more 15 to 30 seconds later (the next regular beacon replaces it). If two beacons in a row were not repeated, it
+            stops retrying, since it is probably out of range, until a repeat is heard again. Does nothing when the beacon path is empty.
+            With the air-time limits, beacons keep at least 8 packet air times apart (24 seconds at SF12) and on a slow
+            radio the fast rate is held to 30 packet air times (about 60 to 90 seconds at SF12; no effect at SF7): faster beaconing than
+            that fills the channel when a few cars do it.</p>
           <label>Slow rate (minutes) <input name="beacon.sb_slow_min" type="number" inputmode="numeric" min="1" max="120"></label>
           <label>Fast rate (seconds) <input name="beacon.sb_fast_s" type="number" inputmode="numeric" min="10" max="600"></label>
           <label>Low speed (mph) <input name="beacon.sb_low_mph" type="number" inputmode="numeric" min="1" max="30"></label>
@@ -287,10 +296,14 @@
           <label>Turn angle (degrees) <input name="beacon.sb_turn_min_deg" type="number" inputmode="numeric" min="5" max="90"></label>
           <label>Turn slope <input name="beacon.sb_turn_slope" type="number" inputmode="numeric" min="0" max="1000"></label>
           <label>Minimum gap (seconds) <input name="beacon.sb_turn_time_s" type="number" inputmode="numeric" min="5" max="300"></label>
-          <p class="hint">Slow rate: below the low speed. Fast rate: at the high speed or faster. The standard values (30 min, 60 s, 3 and 60 mph, 25°, 255, 15 s) suit a car. Between the two
+          <p class="hint">Slow rate: below the low speed. Fast rate: at the high speed or faster. The values filled in (30 min, 60 s, 3 and 60 mph, 25°, slope 255, 15 s) suit a car; radios that use SmartBeaconing usually ship with a 120 s fast rate, 28°, slope 260 and a 30 s minimum. Between the two
             speeds the gap shrinks as you go faster, so beacons come about every same distance. A turn sends one when the
             heading changes by more than the turn angle plus the slope divided by the speed (at 30 mph: 25 + 255/30 = 33°).</p>
         </div>
+        <label class="check"><input type="checkbox" name="beacon.auto_reduce_power"> Auto reduced power</label>
+        <p class="hint">Lowers the beacon power, never above the power set under Radio, while a digipeater
+          reports hearing you with plenty to spare. Goes back up when the margin gets thin or no report comes back.
+          Needs LACF 3 beacons and a digipeater of that kind, since only those repeats carry the report.</p>
       </fieldset>
 
       <fieldset>
@@ -302,6 +315,20 @@
             <option value="wide">Wide area: repeat WIDE1-1 and WIDE2-N</option>
           </select>
         </label>
+        <label>Timing
+          <select name="digi.timing">
+            <option value="standard">Standard (default): repeat after a random 0.5 to 2 seconds</option>
+            <option value="late">Late: an ordinary station, a home or a low site</option>
+            <option value="early">Early: a high site that many stations hear</option>
+          </select>
+        </label>
+        <p class="hint"><b>Early</b> is for a digipeater on a hill, mountain, tall tower or tall building, one that hears stations
+          far away and that many others hear: it repeats almost at once and never cancels its repeat. <b>Late</b> is for everyone
+          else (a house, a car, a low site): it waits for the early digipeaters, about 1.4 to 2.4 packet air times (roughly 0.2 to
+          0.3 seconds at SF7, 4 to 7.5 seconds at SF12; it follows the SF setting), and drops its repeat if another digipeater has repeated the packet first,
+          so it only transmits where an early one did not already cover. If you are not sure, leave it on Standard, which never drops a repeat. One early
+          digipeater per area is enough, and extra early ones just repeat each other's packets. Early or late is a local setting: it is not
+          announced to other stations.</p>
         <p class="hint">Packets addressed to this station's callsign are repeated too.</p>
       </fieldset>
 
@@ -450,6 +477,10 @@
           <input name="radio.power_dbm" type="number" inputmode="numeric">
         </label>
         <p class="hint" id="power-hint"></p>
+        <p class="note" id="power-now" hidden></p>
+        <label class="check"><input type="checkbox" name="radio.listen_first"> Listen before talk</label>
+        <p class="hint">Before each transmission, check with the radio chip that no LoRa signal is on the channel, and wait up to
+          10 seconds for it to clear. HAT and module boards only: a gateway (concentrator) board cannot do this check.</p>
       </fieldset>
 
       <fieldset>

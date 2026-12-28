@@ -10,7 +10,7 @@ import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, capability, config, digi, frames, hardware, igate, lacf3, messages, mqtt, neighbours, neural, parrot, phonelink
+from . import aprs, ax25kiss, ble_tnc, capability, config, digi, frames, hardware, igate, lacf3, messages, mqtt, neighbours, neural, parrot, phonelink, power
 from . import smartbeacon, talk, voice, voicecall
 from . import callctl
 from .sx126x import airtime_s
@@ -20,7 +20,24 @@ from .sx126x import RadioError
 log = logging.getLogger("station")
 
 VERSION = "0.5.4-lacf3-dev2"   # a test branch for the LACF 3.0.0-dev.2 draft, not the stable station
-DIGI_DELAY_S = (0.5, 2.0)      # random wait before repeating, so digipeaters don't all key up at once
+# Listen before talk, as the iGate firmware does it: the channel must be found free twice in a row (DIFS), a busy channel means a random
+# backoff of 1 to CAD_BACKOFF_MAX slots (one slot is one channel check), and after CAD_MAX_WAIT_S without a free channel the frame is given up.
+CAD_DIFS_SLOTS = 2
+CAD_BACKOFF_MAX = 4
+CAD_MAX_WAIT_S = 10
+DIGI_DELAY_S = None            # (low, high) seconds to force a fixed wait (tests); normally the wait comes from DIGI_WINDOWS
+# The wait before repeating, in air times of the packet: an early digipeater (a high site that many stations hear) goes first, a late one
+# (an ordinary station) waits for it and cancels when it hears the repeat; the random part keeps digipeaters of one kind from keying up
+# together. In seconds: SF7 about 0 to 27 ms early / 190 to 320 ms late, SF12 about 0 to 0.6 s / 4.4 to 7.5 s (60 bytes, 125 kHz, CR 4/5).
+STANDARD_DELAY_S = (0.5, 2.0)  # digi.timing "standard": a random wait, so digipeaters don't all key up at once
+DIGI_WINDOWS = {"early": (0.0, 0.2), "late": (1.4, 2.4)}
+# Smart beaconing, "was I heard?": after a beacon we listen for a digipeater repeating it, 4 air times + 2 s; none heard means one more beacon
+# 15 to 30 s later, and after two beacons in a row that nobody repeated no more retries until one is heard (we are probably out of range).
+HEARD_WINDOW_AIRTIMES = 4
+HEARD_WINDOW_EXTRA_S = 2.0
+RETRY_DELAY_S = (15, 30)
+FAST_AIRTIMES = 30             # the smart-beaconing fast rate is never faster than this many air times (about 60 to 90 s at SF12, nothing at SF7)
+DUTY_AIRTIMES = 8              # never two of our beacons closer than this many air times (about 11% of the channel)
 FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15
 STATUS_AFTER_BEACON_S = 15     # the first status message follows the first beacon by this much
@@ -41,7 +58,8 @@ class Station:
         self.lock = threading.RLock()
         self.heard = collections.deque(maxlen=200)
         self.next_id = 1
-        self.counts = {"rx_ok": 0, "rx_dropped": 0, "crc": 0, "tx": 0, "gated": 0, "repeated": 0}
+        self.counts = {"rx_ok": 0, "rx_dropped": 0, "crc": 0, "tx": 0, "gated": 0, "repeated": 0,
+                       "channel_busy": 0, "gave_up": 0, "cancelled": 0}
         self.noise = collections.deque(maxlen=60)     # idle-channel RSSI, once a second, for the last minute
         self.started = time.time()
 
@@ -62,12 +80,15 @@ class Station:
         self.last_status = None
         self.last_beacon = None
         self.beacon_note = None
+        self.smart_retry_reset()
+        self._active_jobs = []               # repeats taken off the queue and being worked through (they can still be cancelled)
 
         self.aprsis = None                   # APRS-IS connection when the iGate is on
         self._announced_logins = 0           # the connection's login count we last announced ourselves for
         self.digi_seen = igate.Dedupe()     # packets already repeated (or queued) in the last 30 s
         self.digi_jobs = []                  # repeats waiting for their moment
         state_dir = os.path.dirname(os.path.abspath(cfg_path))
+        self.auto_power = power.AutoPower(self.cfg["radio"]["power_dbm"], os.path.join(state_dir, "power-state.json"))
         self.messenger = messages.Messenger(os.path.join(state_dir, "messages.json"), self._my_call, self._heard_info)
         self.calls = callctl.CallControl(self)
         self.calls.choose = self.speech_mode
@@ -298,6 +319,8 @@ class Station:
             pending = self._ble_pending = [text]
         if not self.ble_limit.allow():
             return
+        if not self._channel_free():
+            return                       # kept, and tried again on the next pass
         text = pending[0]
         self._ble_pending = None
         info = text.partition(b":")[2]
@@ -598,6 +621,7 @@ class Station:
                     if time.time() >= self.aprs_status_due:
                         self._status()
                     self._run_digi_jobs()
+                    self._heard_tick()
                 self._messages_tick()
                 if not self.phone_voice.on:
                     self._ble_tick()
@@ -619,6 +643,47 @@ class Station:
             except Exception as exc:              # keep the station alive whatever happens
                 log.exception("radio loop error")
                 self._radio_failed(f"unexpected error: {exc}")
+
+    def _service_radio(self):
+        """Hand a received packet to the station (the loop does this once per pass; a wait for the channel must not stop listening)."""
+        got = self.radio.poll()
+        if got:
+            try:
+                self._received(*got)
+            except Exception:
+                log.exception("could not process a received packet")
+
+    def _channel_free(self, abort=None):
+        """Listen before talk (see CAD_* above): True when the channel was found free and we may transmit, False after CAD_MAX_WAIT_S
+        of finding it busy. While waiting the radio keeps receiving and what it hears is handled as usual."""
+        radio = self.radio
+        with self.lock:
+            rd = dict(self.cfg["radio"])
+        if not rd["listen_first"] or not hasattr(radio, "channel_busy"):
+            return True
+        slot = 4 * (1 << int(rd["sf"])) / (float(rd["bw_khz"]) * 1000.0)       # one channel check lasts about 4 symbols
+        deadline = time.monotonic() + CAD_MAX_WAIT_S
+        free = 0
+        while time.monotonic() < deadline and not self._stop.is_set():
+            if abort and abort():                  # cancelled while waiting (someone else repeated it)
+                return False
+            if radio.channel_busy():
+                free = 0
+                with self.lock:
+                    self.counts["channel_busy"] += 1
+                end = time.monotonic() + slot * random.randint(1, CAD_BACKOFF_MAX)
+                while time.monotonic() < end and not self._stop.is_set():
+                    self._service_radio()
+                    if abort and abort():
+                        return False
+                    self._stop.wait(0.02)
+            else:
+                free += 1
+                if free >= CAD_DIFS_SLOTS:
+                    return True
+        with self.lock:
+            self.counts["gave_up"] += 1
+        return False
 
     def _radio_failed(self, msg):
         log.error("radio: %s", msg)
@@ -675,6 +740,7 @@ class Station:
                 entry["lacf"] = got["lacf"]
             link = (rssi, snr, freq_offset, received_at)      # for the report a LACF relay adds
             if got.get("front"):                              # a model we do not hold: relay it, never show or use it
+                self._cancel_overheard(entry, got["front"], got["content"])
                 self._maybe_repeat(entry, raw, got["front"], heard, link, unread=got["content"])
             if got["text"]:
                 pkt = aprs.parse(got["text"])
@@ -685,6 +751,7 @@ class Station:
                     self.messenger.on_rx(pkt, rssi, snr)
                 self._to_phone(got["text"])
                 self._gate(entry, got["text"])
+                self._cancel_overheard(entry, got["text"])
                 self._maybe_repeat(entry, raw, got["text"], heard, link)
                 if got["format"] == "lacf3":
                     self._note_neighbour(got, rssi, snr)
@@ -716,7 +783,26 @@ class Station:
         hops = [h for h in entry.get("path", "").split(",") if h]
         used = [h.rstrip("*") for h in hops if h.endswith("*")]
         entry["own_repeat"] = True
+        if self._hb:
+            self._hb["heard"] = True
         entry["repeated_by"] = used[-1] if used else None
+        rxt = (entry.get("lacf") or {}).get("rxt") or []
+        if rxt:
+            first = min(rxt, key=lambda t: t["index"])        # the first relay heard us directly
+            if first["index"] < len(hops):
+                signal = digi.rxt_signal(first["bytes"])
+                digi_call = hops[first["index"]].rstrip("*")
+                if signal:                        # a digipeater that did not measure (93) or sent an unknown value has no report
+                    rssi, snr = signal
+                    entry["digi_report"] = {"digi": digi_call, "rssi": rssi, "snr": snr}
+                    with self.lock:
+                        rd, auto = dict(self.cfg["radio"]), self.cfg["beacon"]["auto_reduce_power"]
+                    if auto:
+                        before = self.auto_power.base
+                        level = self.auto_power.report(entry.get("info"), digi_call, rssi, snr,
+                                                       entry.get("sf") or rd["sf"], rd["bw_khz"])
+                        if level is not None:
+                            entry["power_next"] = {"from": before, "to": level}
 
     def _gate(self, entry, tnc2):
         """Pass a received packet to APRS-IS when the iGate is on, and note why if not.
@@ -773,12 +859,54 @@ class Station:
         if not self.digi_seen.is_new(key, scope=entry.get("channel")):
             entry["not_repeated"] = "already repeated in the last 30 s"
             return
+        with self.lock:
+            late = self.cfg["digi"]["timing"] == "late"      # only a late digipeater drops its repeat for another's
         self.digi_jobs.append({
-            "due": time.monotonic() + random.uniform(*DIGI_DELAY_S),
+            "due": time.monotonic() + self._digi_delay(len(raw), heard),
+            "key": self._cancel_key(tnc2, unread, channel), "used": self._used_hops(tnc2), "cancelled": False,
+            "never_cancel": not late,
             "tnc2": new_tnc2, "source": entry.get("source") or tnc2.partition(b">")[0].decode("latin-1"),
             "format": "lacf3-pass" if unread is not None else entry["format"], "raw": raw, "link": link,
             "sf": heard["sf"] if heard else None, "freq_mhz": freq, "channel": entry.get("channel")})
         entry["repeating"] = True
+
+    def _digi_delay(self, nbytes, heard=None):
+        """Seconds to wait before repeating a frame of about this many bytes (the repeat is a little longer: path and RXT tuple)."""
+        if DIGI_DELAY_S is not None:
+            return random.uniform(*DIGI_DELAY_S)
+        with self.lock:
+            rd, timing = self.cfg["radio"], self.cfg["digi"]["timing"]
+            if timing not in DIGI_WINDOWS:
+                return random.uniform(*STANDARD_DELAY_S)
+            sf = heard["sf"] if heard else rd["sf"]
+            air = airtime_s(nbytes + 13, sf, rd["bw_khz"], rd["cr"], config.PREAMBLE)
+        low, high = DIGI_WINDOWS[timing]
+        return random.uniform(low * air, high * air)
+
+    @staticmethod
+    def _cancel_key(tnc2, unread, channel):
+        """What makes two copies the same packet: source, destination, content (the unread bytes when we cannot read it) and channel."""
+        head, _, info = tnc2.partition(b":")
+        return (head.split(b",")[0].upper(), info if unread is None else unread, channel)
+
+    @staticmethod
+    def _used_hops(tnc2):
+        """How many digipeaters have already used the path of this packet (elements marked with *)."""
+        route = tnc2.partition(b":")[0].partition(b">")[2]
+        return sum(1 for h in route.split(b",")[1:] if h.endswith(b"*"))
+
+    def _cancel_overheard(self, entry, tnc2, unread=None):
+        """Cancel-on-hear: a packet we are about to repeat (or are waiting for the channel to repeat) was just heard repeated by another
+        digipeater, so ours would only be a copy of a copy on top of theirs. Same packet, more digipeaters in the path than when we heard it."""
+        key, used = self._cancel_key(tnc2, unread, entry.get("channel")), self._used_hops(tnc2)
+        for job in list(self.digi_jobs) + list(self._active_jobs):
+            if job["cancelled"] or job["never_cancel"] or job["key"] != key or used <= job["used"]:
+                continue
+            job["cancelled"] = True
+            entry["cancelled_repeat"] = True
+            with self.lock:
+                self.counts["cancelled"] += 1
+            log.info("repeat cancelled, %s was heard repeated by another station first", job["source"])
 
     def _run_digi_jobs(self):
         now = time.monotonic()
@@ -786,8 +914,13 @@ class Station:
         if not due:
             return
         self.digi_jobs = [j for j in self.digi_jobs if j["due"] > now]
-        for job in due:
-            self._repeat(job)
+        self._active_jobs = due
+        try:
+            for job in due:
+                if not job["cancelled"]:
+                    self._repeat(job)
+        finally:
+            self._active_jobs = []
 
     def _repeat(self, job):
         """Send one repeat."""
@@ -796,6 +929,13 @@ class Station:
         if job.get("sf"):
             rd["sf"] = job["sf"]                     # repeat on the SF it was heard on
 
+        # before the frame is built: the time to hop of a LACF 3 report then includes the wait
+        if not self._channel_free(lambda: job["cancelled"]):
+            if not job["cancelled"]:
+                log.info("not repeated (channel busy for %d s): %s", CAD_MAX_WAIT_S, job["tnc2"].decode("utf-8", "replace"))
+            return
+        if job["cancelled"]:
+            return
         fmt = job["format"]
         if fmt == "standard":
             frame = frames.PLAIN + job["tnc2"]
@@ -903,6 +1043,21 @@ class Station:
                     return e["lat"], e["lon"]
         return None
 
+    def _fast_floor_s(self):
+        """The fastest the smart-beaconing rate may be on this radio: FAST_AIRTIMES air times of one of our beacons."""
+        with self.lock:
+            if not self.cfg["beacon"]["sb_airtime_limits"]:
+                return 0
+            rd = self.cfg["radio"]
+            length = self.last_beacon["bytes"] if self.last_beacon else 40
+            return FAST_AIRTIMES * airtime_s(length, rd["sf"], rd["bw_khz"], rd["cr"], config.PREAMBLE)
+
+    def smart_retry_reset(self):
+        self._hb = None                      # the last beacon we are waiting to hear repeated: {sent, window, heard, retry}
+        self._retry_at = None                # wall time of a pending "not heard" retry
+        self._retry_beacon = False           # the beacon being sent now is such a retry
+        self.unheard_run = 0                 # beacons in a row that no digipeater repeated
+
     def _smart_active(self, bc):
         return bc["enabled"] and bc["smart_beaconing"] and bc["use_gps"] and self.gps is not None
 
@@ -912,9 +1067,41 @@ class Station:
             return False
         bc = self.cfg["beacon"]
         if self._smart_active(bc):
+            if self._retry_at is not None and now >= self._retry_at:
+                self._retry_at, self._retry_beacon = None, True
+                return True
             speed, course = self._motion()
-            return self.smart.due(bc, now, speed, course)
+            return self.smart.due(bc, now, speed, course, self._fast_floor_s())
         return True
+
+    def _track_heard(self, bc, on_air, retry):
+        """After one of our beacons: start listening for its repeat (a regular beacon also drops a retry that was still waiting)."""
+        if not retry:
+            self._retry_at = None
+        if self._smart_active(bc) and bc["sb_heard_retry"] and bc["path"]:
+            self._hb = {"sent": time.monotonic(), "window": HEARD_WINDOW_AIRTIMES * on_air + HEARD_WINDOW_EXTRA_S,
+                        "heard": False, "retry": retry}
+        else:
+            self._hb = None
+
+    def _heard_tick(self):
+        """The listening window of the last beacon is over: heard means all is well; not heard means one retry, unless the last
+        beacon was not heard either (then we are probably out of range and stay quiet until something is heard)."""
+        hb = self._hb
+        if not hb or time.monotonic() < hb["sent"] + hb["window"]:
+            return
+        self._hb = None
+        if hb["heard"]:
+            self.unheard_run = 0
+            return
+        if hb["retry"]:
+            return
+        self.unheard_run += 1
+        if self.unheard_run <= 1:
+            self._retry_at = time.time() + random.uniform(*RETRY_DELAY_S)
+            log.info("beacon not repeated by any digipeater: one more soon")
+        else:
+            log.info("beacon not repeated twice in a row: no retry until a digipeater is heard")
 
     def _our_position(self):
         bc = self.cfg["beacon"]
@@ -952,8 +1139,15 @@ class Station:
             cfg = copy.deepcopy(self.cfg)
             interval = cfg["beacon"]["interval_min"] * 60
             smart = self._smart_active(cfg["beacon"])
-            # with SmartBeaconing the next one is decided by speed and turns; this is only the minimum gap
-            self.beacon_due = time.time() + (cfg["beacon"]["sb_turn_time_s"] if smart else interval)
+            retry, self._retry_beacon = self._retry_beacon, False
+            # with SmartBeaconing the next one is decided by speed and turns; this is only the minimum gap, never less than
+            # DUTY_AIRTIMES air times of the last beacon
+            gap = cfg["beacon"]["sb_turn_time_s"]
+            if smart and cfg["beacon"]["sb_airtime_limits"]:
+                rd = cfg["radio"]
+                length = self.last_beacon["bytes"] if self.last_beacon else 40
+                gap = max(gap, DUTY_AIRTIMES * airtime_s(length, rd["sf"], rd["bw_khz"], rd["cr"], config.PREAMBLE))
+            self.beacon_due = time.time() + (gap if smart else interval)
         bc, call = cfg["beacon"], cfg["station"]["callsign"]
         if not (bc["enabled"] or manual):
             self.beacon_note = "Beacon is turned off"
@@ -981,19 +1175,37 @@ class Station:
         except ValueError as exc:
             self.beacon_note = f"Beacon not sent: {exc}"
             return
-        on_air = self.radio.transmit(frame)
+        if not self._channel_free():
+            self.beacon_note = "Channel busy: the beacon will be tried again in 30 seconds"
+            self.beacon_due = time.time() + 30
+            log.info("beacon not sent: channel busy for %d s", CAD_MAX_WAIT_S)
+            return
+        chip = level = None
+        if bc["auto_reduce_power"]:
+            prof, _ = config.radio_settings(cfg)
+            self.auto_power.set_max(cfg["radio"]["power_dbm"])
+            level = self.auto_power.next_level(hardware.antenna_power(hardware.CHIP_MIN_DBM, prof))
+            chip = hardware.chip_power(level, prof)
+        on_air = self.radio.transmit(frame, chip)
         self._cap_sent(cap)
         if self.events:
             self._feed("tx", self.events.tx(frame))
+        if bc["auto_reduce_power"]:
+            self.auto_power.sent(tnc2.decode().partition(":")[2], used, bc["path"])
         self.last_beacon = {"time": time.time(), "bytes": len(frame), "format": used,
-                            "airtime_ms": round(on_air * 1000), "text": tnc2.decode()}
+                            "airtime_ms": round(on_air * 1000), "text": tnc2.decode(), "power_dbm": level}
         self.beacon_note = None
         self._to_phone(tnc2)
         self.smart.sent(time.time(), course)
+        if retry:
+            self.smart.reason = "retry (not heard)"
+        if smart and bc["sb_airtime_limits"]:
+            self.beacon_due = max(self.beacon_due, time.time() + DUTY_AIRTIMES * on_air)     # now with the real air time
+        self._track_heard(bc, on_air, retry)
         with self.lock:
             self.counts["tx"] += 1
         self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(),
-                        "error": None, "source": call, "airtime_ms": round(on_air * 1000),
+                        "error": None, "source": call, "airtime_ms": round(on_air * 1000), "power_dbm": level,
                         "type": "position", "lat": round(pos[0], 5), "lon": round(pos[1], 5)})
         log.info("TX beacon, %d bytes, %d ms: %s", len(frame), on_air * 1000, tnc2.decode())
 
@@ -1020,6 +1232,10 @@ class Station:
             m.tx_failed(item, now, hold=300)
             return
         extra = self._radio_for(item["to"])           # acks, messages and retries alike
+        if "freq_mhz" not in extra and self.calls.state() == voicecall.IDLE and not self._channel_free():
+            log.info("message not sent: channel busy for %d s", CAD_MAX_WAIT_S)
+            m.tx_failed(item, time.time())
+            return
         on_air = self.radio.transmit(frame, **extra)
         self._cap_sent(cap)
         if self.events:
@@ -1080,7 +1296,15 @@ class Station:
         except ValueError as exc:
             log.warning("status not sent: %s", exc)
             return
-        on_air = self.radio.transmit(frame)
+        if not self._channel_free():
+            self.aprs_status_due = time.time() + 60
+            log.info("status not sent: channel busy for %d s", CAD_MAX_WAIT_S)
+            return
+        chip = None
+        if bc["auto_reduce_power"]:                  # no louder than the beacons are now
+            prof, _ = config.radio_settings(cfg)
+            chip = hardware.chip_power(min(self.auto_power.level, cfg["radio"]["power_dbm"]), prof)
+        on_air = self.radio.transmit(frame, chip)
         self._cap_sent(cap)
         if self.events:
             self._feed("tx", self.events.tx(frame))
@@ -1175,7 +1399,7 @@ class Station:
         gap = max(0, round(self.beacon_due - time.time()))
         if self._smart_active(bc):
             speed, _ = self._motion()
-            return max(gap, self.smart.next_in_s(bc, time.time(), speed))
+            return max(gap, self.smart.next_in_s(bc, time.time(), speed, self._fast_floor_s()))
         return gap
 
     def _smart_status(self, bc):
@@ -1186,7 +1410,10 @@ class Station:
         speed, course = self._motion()
         return {"on": True, "speed_mph": None if speed is None else round(speed, 1),
                 "course": None if course is None else round(course),
-                "every_s": round(smartbeacon.rate_s(bc, speed)), "last_reason": self.smart.reason}
+                "every_s": round(smartbeacon.rate_s(bc, speed, self._fast_floor_s())), "last_reason": self.smart.reason,
+                "fast_s": round(max(bc["sb_fast_s"], self._fast_floor_s())), "fast_limited": self._fast_floor_s() > bc["sb_fast_s"],
+                "heard": {"retry_on": bc["sb_heard_retry"], "unheard_in_a_row": self.unheard_run,
+                          "retry_pending": self._retry_at is not None}}
 
     def _noise_summary(self):
         samples = list(self.noise)
@@ -1236,10 +1463,12 @@ class Station:
                     "status": {"text": cfg["beacon"]["status_text"], "last": self.last_status,
                                "next_in_s": max(0, round(self.aprs_status_due - time.time()))
                                if cfg["beacon"]["status_text"] and cfg["beacon"]["enabled"] else None},
+                    "auto_power": {"on": cfg["beacon"]["auto_reduce_power"], "level_dbm": self.auto_power.level,
+                                   "max_dbm": cfg["radio"]["power_dbm"], "note": self.auto_power.note},
                 },
                 "counts": dict(self.counts),
                 "messages": msg_counts,
-                "digi": {"mode": cfg["digi"]["mode"], "waiting": len(self.digi_jobs)},
+                "digi": {"mode": cfg["digi"]["mode"], "timing": cfg["digi"]["timing"], "waiting": len(self.digi_jobs)},
                 "igate": dict(self.aprsis.status(), enabled=True) if self.aprsis else {
                     "enabled": cfg["igate"]["enabled"],
                     "state": "off" if not cfg["igate"]["enabled"] else "needs a callsign"},
