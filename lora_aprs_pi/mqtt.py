@@ -46,7 +46,9 @@ CONNACK_ERRORS = {1: "the server does not speak MQTT 3.1.1", 2: "client id (call
 
 def classify(raw):
     """The frame class from the first bytes on the air."""
-    return "plain" if raw and raw[:3] == b"<\xff\x01" else "unknown"
+    if raw and raw[:3] == b"<\xff\x01":
+        return "plain"
+    return "hybrid" if raw and raw[:3] == b"<\xff\x03" else "unknown"      # the collector's name for LACF 3
 
 
 def private_path(tnc2):

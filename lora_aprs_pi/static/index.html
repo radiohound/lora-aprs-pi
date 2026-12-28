@@ -27,6 +27,7 @@
       <div><dt>Noise floor</dt><dd id="s-noise">–</dd></div>
       <div><dt>Board</dt><dd id="s-board">–</dd></div>
       <div><dt>Power</dt><dd id="s-power">–</dd></div>
+      <div><dt>LACF 3</dt><dd id="s-lacf">–</dd></div>
       <div><dt>GPS</dt><dd id="s-gps">–</dd></div>
       <div><dt>APRS-IS</dt><dd id="s-igate">–</dd></div>
       <div><dt>MQTT</dt><dd id="s-mqtt">–</dd></div>
@@ -35,6 +36,11 @@
       <div><dt>Packets</dt><dd id="s-counts">–</dd></div>
       <div><dt>Network</dt><dd id="s-net">–</dd></div>
     </dl>
+
+    <details id="s-neighbours-box" hidden>
+      <summary>Stations heard using LACF 3, and what they say they can do</summary>
+      <ul id="s-neighbours"></ul>
+    </details>
 
     <h2>Beacon</h2>
     <p id="s-beacon" class="lede">–</p>
@@ -260,6 +266,14 @@
         <label>Path
           <input name="beacon.path" autocapitalize="characters" spellcheck="false" placeholder="WIDE1-1">
         </label>
+        <label>Format of this station's own packets
+          <select name="beacon.format">
+            <option value="standard">Standard (every LoRa APRS station can hear it)</option>
+            <option value="lacf3">LACF 3.0.0-dev.2, experimental (only stations running it can hear it)</option>
+          </select>
+        </label>
+        <p class="hint">A draft format under test. LACF 3 packets are always received, and are repeated as LACF 3. Leave this on Standard
+          unless the stations you want to reach run the same draft.</p>
         <label class="check"><input type="checkbox" name="beacon.smart_beaconing" id="sb-on"> Smart Beaconing for moving trackers</label>
         <p class="hint">Beacons often while moving fast, rarely when stopped, and sends an extra one on turns so the track
           follows the road. Needs a GPS and "Use the GPS position". Replaces the "Every (minutes)" setting while on.

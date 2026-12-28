@@ -1,0 +1,52 @@
+# Spec 12 rejection vectors (3.0.0-dev.2): <frame hex> <why it must be dropped>. Every receiver must drop each line.
+3cff033b874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa32142d0a33152e0b03 mask has no marker bit (bit 7 clear)
+3cff033b874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa32142d0a33152e0bc3 mask bit 6 set but the path has fewer elements
+3cff033b874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa32142d0a33152e0b80 mask with no tuple bit (k = 0)
+3cff033b874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa33152e0b83 mask names 2 tuples but only one is present
+3cff033b874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa32142d0a33152e0b tuples without a mask byte
+3cff033b874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa32142d0a80152e0b83 RSSI byte 0x80 is 0x80 or more (it would look like a mask marker)
+3cff033b874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa32142d0a33812e0b83 SNR byte 0x81 is 0x80 or more (it would look like a mask marker)
+3cff033b874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa32142d0a3315c80b83 frequency offset byte 0xC8 is 0x80 or more (it would look like a mask marker)
+3cff033b874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa32142d0a33152eff83 time to hop byte 0xFF is 0x80 or more (it would look like a mask marker)
+3cff0333874755da4c7f8008a24593a159a392e8a259a392e8111003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa32142d0a33152e0b83 RXT bit cleared but the block is still there
+3cff032b874755da4c7f8008a24593a159a392e8121003ef9998938a5c6b04d0580043faf38bb3efb93ded6dd7e191f0ea2de72e8b4775915a30c4735cd6a3aa RXT bit set but no block
+3cff0327895994a62c0009120001b5f81655eb2f3e001bf32993af550a8e18e207495b header bit 2 set (reserved)
+3cff0320895994a62c0009120001b5f81655eb2f3e001bb80993af550a8e18e207495b LACF content with the kind changed to 0 (plain): the payload is not text, the CRC fails
+3cff0321895994a62c0009120001b5f81655eb2f3e001bb80993af550a8e18e207495b LACF content with the kind changed to 1 (plain with a position block): the payload is not text, the CRC fails
+3cff0322895994a62c0009120001b5f81655eb2f3e001bb80993af550a8e18e207495b kind 2 on a frame with a position block: the position block is read as content, the CRC fails
+3cff0323895994a62c7e09120001b5f81655eb2f3e001b690993af550a8e18e207495b destination code 126 (reserved)
+3cff0323895994a62cfe09120001b5f81655eb2f3e001bc26693af550a8e18e207495b destination code 126 with the reserved bit r set
+3cff0323895994a62c6409120001b5f81655eb2f3e001b33ba93af550a8e18e207495b destination code 100 is not assigned in the list (the receiver cannot read it)
+3cff0323895994a62c0009120001b5f81655eb2f3e181b0f8793af550a8e18e207495b model 24 is not held (correct CRC)
+3cff0323895994a62c0009120001b5f81655eb2f3e011bf05b93af550a8e18e207495b model 1 is not held (correct CRC)
+3cff0323895994a62c0009120001b5f81655eb2f3e1f1be63093af550a8e18e207495b model 31 is not held (correct CRC)
+3cff0323895994a62c0009120001b5f81655eb2f3e011bb80993af550a8e18e207495b V changed without recomputing the CRC: the CRC fails
+3cff0323895994a62c0009120001b5f81655eb2f3e801bb80993af550a8e18e207495b capability flag set on a frame that has no capability bytes: the next four bytes are read as capability bytes and the CRC fails
+3cff0300805994a62c0080010203 capability flag set and fewer than four bytes after V
+3cff0323895994a62c0009120001b4f81655eb2f3e001bb80993af550a8e18e207495b a position block byte damaged: the CRC covers the bytes as sent
+3cff0323895994a62c0109120001b5f81655eb2f3e001bb80993af550a8e18e207495b destination byte changed (code 1, APLRT1): the CRC covers the destination byte
+3cff0323895994a62c0009120001b5f81655eb2f3e001bb80993af550a8e08e207495b a payload byte damaged: the CRC covers the payload as sent
+3cff0323895994a62c0009120001b5f81655eb2f3e0000e43a93af550a8e18e207495b PPM content with L = 0
+3cff0323895994a62c0009128001b5f81655eb2f3e001b14c493af550a8e18e207495b position flags bit 7 set
+3cff0323895994a62c0009121801b5f81655eb2f3e001bd35e93af550a8e18e207495b position flags: course/speed together with compressed
+3cff0323895994a62c0009124001b5f81655eb2f3e001b6e6f93af550a8e18e207495b position flags: compressed-cs bit without compressed
+3cff0323895994a62c0001120001b5f81655eb2f3e001bb80993af550a8e18e207495b path element WIDE with n = 0
+3cff0323895994a62c000a120001b5f81655eb2f3e001bb80993af550a8e18e207495b path element WIDE with N above n
+3cff032389ffffffff0009120001b5f81655eb2f3e001b8cb693af550a8e18e207495b source element value above 40^6 (no callsign)
+3cff03239f5994a62c050009120001b5f81655eb2f3e001b48b593af550a8e18e207495b SSID extra byte below 31
+3cff032389000000000009120001b5f81655eb2f3e001b8e5f93af550a8e18e207495b callsign element of six spaces (empty)
+3cff0300805994a62c0000893f6869007468657265 NUL byte in plain text (valid CRC)
+3cff0300805994a62c0000a41f3e79 plain content with one text bit flipped (CRC fails)
+3cff0300805994a62c0000a41f3e plain content cut by one byte (CRC fails)
+3cff0300805994a62c0000a4e03e78 plain content with a wrong CRC byte
+3cff0300a05994a62c00007b2f6869 star in packed source
+3cff0300c3412a420000fd4c6869 star inside literal source
+3cff0300805994a62c7fa07ae85b000004cc6869 star in escaped destination
+3cff0300805994a62c7fc441422a430082e46869 star inside literal destination
+3cff0303ca4c4f4e474e414d452d317f80089aa452690d04f65891f1262f5b4007011fcf000ae471ccb885b56dd1b7 dev.1 CRC excludes prefix
+3cff0300c3413a420000bdf86869 source text element holds ':' (the decoded packet would split at the wrong colon)
+3cff0300805994a62c7fc3412c4200d7656869 destination text element holds ','
+3cff0310805994a62c00c3413e42008b996869 path text element holds '>'
+3cff0300805994a62c7fc341004200b07d6869 destination text element holds a NUL byte
+3cff0302c3413a4200002e369ad4ae34bca027406c22b9d79deb2d4bc7f44e6169028395f8e353c6bd091f05c4d9836d11a86326ebf2ca PPM frame whose source text element holds ':' (what an encoder that accepts such a source would send)
+3cff0302805994a62c00003189e38646e0bc1ee9ad1d4a50e4b46ee93af3ebbf80aca4c10a5f48a0b1e6a28e1be8242f0aa92ff0e38001a771e94c PPM text holds a NUL byte (valid CRC over the bytes as sent)

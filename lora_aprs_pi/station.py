@@ -10,7 +10,8 @@ import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, neural, parrot, phonelink, smartbeacon, talk, voice, voicecall
+from . import aprs, ax25kiss, ble_tnc, capability, config, digi, frames, hardware, igate, lacf3, messages, mqtt, neighbours, neural, parrot, phonelink
+from . import smartbeacon, talk, voice, voicecall
 from . import callctl
 from .sx126x import airtime_s
 from .gps import Gps
@@ -18,7 +19,7 @@ from .sx126x import RadioError
 
 log = logging.getLogger("station")
 
-VERSION = "0.5.4"
+VERSION = "0.5.4-lacf3-dev2"   # a test branch for the LACF 3.0.0-dev.2 draft, not the stable station
 DIGI_DELAY_S = (0.5, 2.0)      # random wait before repeating, so digipeaters don't all key up at once
 FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15
@@ -55,6 +56,8 @@ class Station:
         self.beacon_now_flag = threading.Event()
         self.beacon_number = 0
         self.smart = smartbeacon.SmartBeacon()
+        self.cap_schedule = capability.Schedule()     # LACF 3: which of our frames carry the capability bytes
+        self.neighbours = neighbours.Neighbours()
         self.aprs_status_due = time.time() + FIRST_BEACON_DELAY_S + STATUS_AFTER_BEACON_S
         self.last_status = None
         self.last_beacon = None
@@ -297,18 +300,25 @@ class Station:
             return
         text = pending[0]
         self._ble_pending = None
-        frame = frames.PLAIN + text
         info = text.partition(b":")[2]
         to = info[1:10].decode("latin-1").strip() if info.startswith(b":") and info[10:11] == b":" else ""
         extra = self._radio_for(to) if to else {}     # a message goes out on the SF its addressee was last heard on
+        with self.lock:
+            cfg = copy.deepcopy(self.cfg)
+        try:
+            frame, used, cap = self._encode_own(text, cfg)
+        except ValueError as exc:
+            log.warning("phone packet not sent: %s", exc)
+            return
         on_air = self.radio.transmit(frame, None, **extra)
+        self._cap_sent(cap)
         self.ble_limit.note()
         self.ble_sent += 1
         if self.events:
             self._feed("tx", self.events.tx(frame, **extra))
         with self.lock:
             self.counts["tx"] += 1
-        self._remember({"dir": "tx", "kind": "phone", "format": "standard", "bytes": len(frame), "text": _shown(text.decode("latin-1")),
+        self._remember({"dir": "tx", "kind": "phone", "format": used, "bytes": len(frame), "text": _shown(text.decode("latin-1")),
                         "error": None, "source": text.split(b">")[0].decode("latin-1"), "airtime_ms": round(on_air * 1000)})
         log.info("TX for the phone, %d bytes: %s", len(frame), _shown(text.decode("latin-1")))
 
@@ -648,6 +658,7 @@ class Station:
             call = self.calls.params()
             if call and (parked or (heard and abs(heard["freq_mhz"] - call.mhz) < 0.02)):
                 self.calls.broken(rssi, snr)
+        received_at = time.monotonic()
         entry = {"dir": "rx", "rssi": rssi, "snr": snr}
         if heard:
             entry.update(sf=heard["sf"], bw_khz=heard["bw_khz"], freq_mhz=round(heard["freq_mhz"], 4))
@@ -660,6 +671,11 @@ class Station:
             got = frames.decode(raw)
             entry.update(format=got["format"], error=got["error"], bytes=len(raw),
                          text=got["text"].decode("utf-8", "replace") if got["text"] else None)
+            if got.get("lacf"):
+                entry["lacf"] = got["lacf"]
+            link = (rssi, snr, freq_offset, received_at)      # for the report a LACF relay adds
+            if got.get("front"):                              # a model we do not hold: relay it, never show or use it
+                self._maybe_repeat(entry, raw, got["front"], heard, link, unread=got["content"])
             if got["text"]:
                 pkt = aprs.parse(got["text"])
                 if pkt:
@@ -669,7 +685,9 @@ class Station:
                     self.messenger.on_rx(pkt, rssi, snr)
                 self._to_phone(got["text"])
                 self._gate(entry, got["text"])
-                self._maybe_repeat(entry, got["text"], heard)
+                self._maybe_repeat(entry, raw, got["text"], heard, link)
+                if got["format"] == "lacf3":
+                    self._note_neighbour(got, rssi, snr)
         with self.lock:
             self.counts["rx_ok" if entry.get("text") else "rx_dropped"] += 1
             if raw is None:
@@ -681,6 +699,14 @@ class Station:
         self._remember(entry)
         log.info("RX %s%s %s (RSSI %.0f, SNR %.1f)", entry["format"], f" SF{heard['sf']}" if heard else "",
                  entry.get("text") or entry["error"], rssi, snr)
+
+    def _note_neighbour(self, got, rssi, snr):
+        """Keep the neighbour table from a decoded LACF 3 frame: who was heard, whether directly (no path element
+        used yet), and the capability bytes if the frame carried them. They are the sender's, also after a relay."""
+        head = got["text"].partition(b":")[0].decode("latin-1")
+        source = head.partition(">")[0]
+        if source and source.upper() != self.cfg["station"]["callsign"]:
+            self.neighbours.heard(source, "*" not in head, rssi, snr, (got["lacf"] or {}).get("capabilities"))
 
     def _own_repeat(self, entry):
         """Our own packet coming back from a digipeater: note who repeated it."""
@@ -717,11 +743,12 @@ class Station:
         with self.lock:
             self.counts["gated"] += 1
 
-    def _maybe_repeat(self, entry, tnc2, heard=None):
+    def _maybe_repeat(self, entry, raw, tnc2, heard=None, link=None, unread=None):
         """Queue a repeat when the digipeater serves this packet's path.
-        On a multi-SF receiver the repeat goes out on the SF the packet was heard on."""
+        On a multi-SF receiver the repeat goes out on the SF the packet was heard on.
+        unread: the content bytes of a LACF 3 frame we cannot decode; tnc2 is then only "SRC>DST,PATH:"."""
         mode = self.cfg["digi"]["mode"]
-        if mode == "off" or entry.get("format") != "standard":
+        if mode == "off" or entry.get("format") not in ("standard", "lacf3"):
             return
         call = self.cfg["station"]["callsign"]
         if call == "N0CALL":
@@ -729,6 +756,11 @@ class Station:
         if self.calls.state() != voicecall.IDLE:
             entry["not_repeated"] = "in a voice call"
             return
+        if unread is not None:                 # held to what a plain digipeater would repeat
+            reason = digi.unread_refused(tnc2.decode("latin-1"))
+            if reason:
+                entry["not_repeated"] = reason
+                return
         new_tnc2, reason = digi.decide(tnc2, call, mode)
         if new_tnc2 is None:
             if reason not in ("digipeater off", "no hops left"):
@@ -737,12 +769,14 @@ class Station:
         # on a concentrator the repeat goes out on the channel it was heard on, never another one
         channel = entry.get("channel")
         freq = round(heard["freq_mhz"], 4) if heard and channel and channel != 1 else None
-        if not self.digi_seen.is_new(tnc2, scope=entry.get("channel")):
+        key = tnc2 if unread is None else tnc2[:-1] + b":" + unread
+        if not self.digi_seen.is_new(key, scope=entry.get("channel")):
             entry["not_repeated"] = "already repeated in the last 30 s"
             return
         self.digi_jobs.append({
             "due": time.monotonic() + random.uniform(*DIGI_DELAY_S),
-            "tnc2": new_tnc2, "source": entry.get("source"),
+            "tnc2": new_tnc2, "source": entry.get("source") or tnc2.partition(b">")[0].decode("latin-1"),
+            "format": "lacf3-pass" if unread is not None else entry["format"], "raw": raw, "link": link,
             "sf": heard["sf"] if heard else None, "freq_mhz": freq, "channel": entry.get("channel")})
         entry["repeating"] = True
 
@@ -762,9 +796,14 @@ class Station:
         if job.get("sf"):
             rd["sf"] = job["sf"]                     # repeat on the SF it was heard on
 
-        frame = frames.PLAIN + job["tnc2"]
-        if len(frame) > 255:
-            log.info("not repeated (frame too long): %s", job["tnc2"].decode("utf-8", "replace"))
+        fmt = job["format"]
+        if fmt == "standard":
+            frame = frames.PLAIN + job["tnc2"]
+            frame = frame if len(frame) <= 255 else None
+        else:
+            frame = self._relay_lacf(job, rd)
+        if not frame:
+            log.info("not repeated (too long, or must not be relayed): %s", job["tnc2"].decode("utf-8", "replace"))
             return
         extra = {k: job[k] for k in ("sf", "freq_mhz") if job.get(k)}    # only when it differs from the settings
         on_air = self.radio.transmit(frame, **extra)
@@ -772,13 +811,47 @@ class Station:
             self._feed("tx", self.events.tx(frame, **extra))
         with self.lock:
             self.counts["repeated"] += 1
-        self._remember({"dir": "tx", "kind": "repeat", "format": "standard", "bytes": len(frame),
+        self._remember({"dir": "tx", "kind": "repeat", "format": fmt.replace("-pass", ""), "bytes": len(frame),
+                        "without_model": fmt.endswith("-pass"),
                         "text": job["tnc2"].decode("utf-8", "replace"), "error": None, "source": job["source"],
                         "airtime_ms": round(on_air * 1000), "sf": rd["sf"],
                         **({"freq_mhz": job["freq_mhz"], "channel": job["channel"]} if job.get("freq_mhz") else {})})
         log.info("REPEAT SF%d%s %d bytes: %s", rd["sf"],
                  f" on {job['freq_mhz']:.4f} MHz (channel {job['channel']})" if job.get("freq_mhz") else "",
                  len(frame), job["tnc2"].decode("utf-8", "replace"))
+
+    def _relay_lacf(self, job, rd):
+        """The relayed LACF 3 frame with our report in it. Its time to hop runs from the end of reception to the
+        end of this transmission, so it is built twice: the second time with the length known."""
+        rssi, snr, freq_offset, received_at = job["link"]
+        with self.lock:
+            call = self.cfg["station"]["callsign"]
+
+        def build(length):
+            on_air = airtime_s(length, rd["sf"], rd["bw_khz"], rd["cr"], config.PREAMBLE)
+            tth_ms = (time.monotonic() - received_at + on_air) * 1000
+            report = digi.rxt_tuple(rssi, snr, freq_offset, tth_ms, rd["sf"], rd["bw_khz"])
+            return digi.build_frame(job["raw"], job["format"], job["tnc2"], call, report)
+
+        frame = build(min(255, len(job["raw"]) + 13))
+        return build(len(frame)) if frame else None
+
+    def _encode_own(self, tnc2, cfg):
+        """One of our own packets as a frame, in the format chosen under Beacon: (frame, format, capability note).
+        A LACF 3 frame carries the capability bytes when the schedule says so; give the note to _cap_sent
+        once the frame has gone out."""
+        fmt = cfg["beacon"]["format"]
+        if fmt != "lacf3" or not lacf3.available():
+            return frames.encode(tnc2), "standard", None
+        cap = lacf3.cap_pack(*capability.fields(cfg))
+        now = time.monotonic()
+        with_caps = self.cap_schedule.due(cap, now)
+        frame, used = frames.encode_as(tnc2, fmt, cap if with_caps else None)
+        return frame, used, (with_caps, cap, now) if used == "lacf3" else None
+
+    def _cap_sent(self, note):
+        if note:
+            self.cap_schedule.sent(*note)
 
     def _position_to_aprsis(self):
         """The station's own position, sent straight to APRS-IS (no radio time used)."""
@@ -904,21 +977,22 @@ class Station:
         tnc2 = aprs.build(call, bc["path"], aprs.position_info(pos[0], pos[1], bc["symbol"], comment, pos[2],
                                                                course if speed_kn is not None else None, speed_kn))
         try:
-            frame = frames.encode(tnc2)
+            frame, used, cap = self._encode_own(tnc2, cfg)
         except ValueError as exc:
             self.beacon_note = f"Beacon not sent: {exc}"
             return
         on_air = self.radio.transmit(frame)
+        self._cap_sent(cap)
         if self.events:
             self._feed("tx", self.events.tx(frame))
-        self.last_beacon = {"time": time.time(), "bytes": len(frame),
+        self.last_beacon = {"time": time.time(), "bytes": len(frame), "format": used,
                             "airtime_ms": round(on_air * 1000), "text": tnc2.decode()}
         self.beacon_note = None
         self._to_phone(tnc2)
         self.smart.sent(time.time(), course)
         with self.lock:
             self.counts["tx"] += 1
-        self._remember({"dir": "tx", "format": "standard", "bytes": len(frame), "text": tnc2.decode(),
+        self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(),
                         "error": None, "source": call, "airtime_ms": round(on_air * 1000),
                         "type": "position", "lat": round(pos[0], 5), "lon": round(pos[1], 5)})
         log.info("TX beacon, %d bytes, %d ms: %s", len(frame), on_air * 1000, tnc2.decode())
@@ -940,18 +1014,19 @@ class Station:
             return
         tnc2 = aprs.build(call, "" if item.get("direct") else cfg["beacon"]["path"], item["info"])     # call messages go direct
         try:
-            frame = frames.encode(tnc2)
+            frame, used, cap = self._encode_own(tnc2, cfg)
         except ValueError as exc:
             log.warning("message not sent: %s", exc)
             m.tx_failed(item, now, hold=300)
             return
         extra = self._radio_for(item["to"])           # acks, messages and retries alike
         on_air = self.radio.transmit(frame, **extra)
+        self._cap_sent(cap)
         if self.events:
             self._feed("tx", self.events.tx(frame, **extra))
         with self.lock:
             self.counts["tx"] += 1
-        self._remember({"dir": "tx", "format": "standard", "bytes": len(frame), "text": tnc2.decode(), "error": None, "source": call,
+        self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(), "error": None, "source": call,
                         "airtime_ms": round(on_air * 1000), "type": "message", "comment": item["info"][11:], "addressee": item["to"]})
         m.tx_done(item, time.time())
         if item["kind"] == "ack":
@@ -1001,11 +1076,12 @@ class Station:
         info = ">" + bc["status_text"]
         tnc2 = aprs.build(call, bc["path"], info)
         try:
-            frame = frames.encode(tnc2)
+            frame, used, cap = self._encode_own(tnc2, cfg)
         except ValueError as exc:
             log.warning("status not sent: %s", exc)
             return
         on_air = self.radio.transmit(frame)
+        self._cap_sent(cap)
         if self.events:
             self._feed("tx", self.events.tx(frame))
         if self.aprsis:
@@ -1013,7 +1089,7 @@ class Station:
         self.last_status = {"time": time.time(), "text": bc["status_text"]}
         with self.lock:
             self.counts["tx"] += 1
-        self._remember({"dir": "tx", "format": "standard", "bytes": len(frame), "text": tnc2.decode(),
+        self._remember({"dir": "tx", "format": used, "bytes": len(frame), "text": tnc2.decode(),
                         "error": None, "source": call, "airtime_ms": round(on_air * 1000), "type": "status"})
         log.info("TX status, %d bytes: %s", len(frame), tnc2.decode())
 
@@ -1168,6 +1244,8 @@ class Station:
                     "enabled": cfg["igate"]["enabled"],
                     "state": "off" if not cfg["igate"]["enabled"] else "needs a callsign"},
                 "voice": cfg["voice"]["play"],
+                "lacf": {"available": lacf3.available(), "error": lacf3.load_error()},
+                "neighbours": self.neighbours.table(),
                 "ble": self._ble_status(cfg),
                 "mqtt": dict(self.mqtt.status(), enabled=True) if self.mqtt else {
                     "enabled": cfg["mqtt"]["enabled"],

@@ -79,6 +79,7 @@ function badge() {
 // ---------- status ----------
 
 function renderStatus(s) {
+  renderLacf(s.lacf, s.neighbours);
   lastStatus = s;
   if (typeof messagesStatus === "function") messagesStatus(s.messages);
   $("#callsign").textContent = s.callsign === "N0CALL" ? "LoRa APRS Pi" : s.callsign;
@@ -201,6 +202,20 @@ $("#beacon-now").addEventListener("click", async () => {
 
 // ---------- heard list ----------
 
+// LACF 3: whether the codec is there, and the stations heard using it.
+function renderLacf(lacf, rows) {
+  const box = $("#s-lacf");
+  box.textContent = lacf.available ? "Experimental 3.0.0-dev.2: receiving" : lacf.error;
+  box.className = lacf.available ? "" : "bad";
+  $("#s-neighbours-box").hidden = !rows.length;
+  $("#s-neighbours").replaceChildren(...rows.map(n => {
+    const c = n.capabilities;
+    const can = !c ? "has not said" : [c.role, `SF${c.sf}`, `${c.bw_khz} kHz`, c.cr, c.power_dbm === null ? null : `${c.power_dbm} dBm`,
+      c.plain_only ? "plain content only" : null].filter(Boolean).join(", ");
+    return el("li", "", `${n.call}, ${ago(n.last)}, ${n.direct ? "heard directly" : "through a relay"}: ${can}`);
+  }));
+}
+
 // The GPS row: three steps, each done, not yet, or failed, so it's plain which one is missing.
 function renderGps(g) {
   const box = $("#s-gps");
@@ -247,6 +262,7 @@ function heardItem(e) {
     l1.append(el("span", "tag gated", e.repeated_by ? `${mine}, via ${e.repeated_by}` : mine));
   }
   if (e.gated) l1.append(el("span", "tag gated", "Gated"));
+  if (e.format === "lacf3") l1.append(el("span", "tag", "LACF 3"));
   l1.append(el("span", "when", ago(e.time)));
   li.append(l1);
 

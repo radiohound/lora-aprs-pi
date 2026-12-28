@@ -25,7 +25,7 @@ class TestFrames(unittest.TestCase):
             frames.encode(self.PKT + b"x" * 250)
 
     def test_unknown_frame_never_shown_as_text(self):
-        for kind in (b"\x02", b"\x03", b"\x81"):
+        for kind in (b"\x02", b"\x81"):
             got = frames.decode(b"<\xff" + kind + b"N0CALL>APRS:>text")
             self.assertEqual((got["format"], got["text"]), ("unknown", None))
 
@@ -331,7 +331,7 @@ class TestStation(unittest.TestCase):
                                       "format": "old", "auto_reduce_power": True, "interval_min": 20}}, f)
             cfg = config.load(path)
             self.assertEqual((cfg["station"]["callsign"], cfg["beacon"]["interval_min"]), ("N0TST-3", 20))
-            self.assertNotIn("format", cfg["beacon"])
+            self.assertEqual(cfg["beacon"]["format"], "standard")      # an unknown format never sends LACF
             self.assertNotIn("auto_reduce_power", cfg["beacon"])
             self.assertEqual(config.check(cfg), {})
 

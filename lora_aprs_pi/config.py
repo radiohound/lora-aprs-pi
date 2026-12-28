@@ -31,6 +31,7 @@ DEFAULTS = {
         "status_text": "",            # a status message (">text"), empty = none
         "status_every_h": 6,          # sent after start-up, then this many hours apart
         "path": "WIDE1-1",
+        "format": "standard",         # standard | lacf3 (the experimental LACF 3 draft) for our own packets
         "smart_beaconing": False,     # for a moving tracker: rate from GPS speed, extra beacon on turns
         "sb_slow_min": 30,            # stopped or slow: one beacon this many minutes apart
         "sb_fast_s": 60,              # at the high speed or faster: this many seconds apart
@@ -145,6 +146,8 @@ def load(path):
             _merge(cfg, json.load(f))
     except FileNotFoundError:
         pass
+    if cfg["beacon"]["format"] not in ("standard", "lacf3"):
+        cfg["beacon"]["format"] = "standard"      # a setting from an earlier test version: never sends LACF unasked
     return cfg
 
 
@@ -291,6 +294,8 @@ def check(cfg):
     if not PATH_RE.match(bc["path"]) or not _wide_ok(bc["path"]):
         errs["beacon.path"] = "Like WIDE1-1 or WIDE1-1,WIDE2-1, or empty"
     bc["smart_beaconing"] = bool(bc["smart_beaconing"])
+    if bc["format"] not in ("standard", "lacf3"):
+        bc["format"] = "standard"                 # a file from an earlier test version: never an error, never sends LACF unasked
     for key, lo, hi, msg in (("sb_slow_min", 1, 120, "Minutes, 1 to 120"), ("sb_fast_s", 10, 600, "Seconds, 10 to 600"),
                              ("sb_low_mph", 1, 30, "mph, 1 to 30"), ("sb_high_mph", 5, 200, "mph, 5 to 200"),
                              ("sb_turn_min_deg", 5, 90, "Degrees, 5 to 90"), ("sb_turn_slope", 0, 1000, "0 to 1000"),

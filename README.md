@@ -1,5 +1,16 @@
 # LoRa APRS Pi
 
+> **Test branch `lacf3-dev2`: not the stable station.** It adds the LACF 3.0.0-dev.2 frame format, a draft that is
+> not adopted and still under review ([proposal](https://github.com/moricef/aprs-compression-proposal/blob/proposal-3.0.0-dev.2/spec/12-lacf-3.0-dev.2.md);
+> co-developed with Fabrice Morel, F4MLV). For testing only; it has not been tested on the air.
+> Use the [main branch](https://github.com/radiohound/lora-aprs-pi) for normal use.
+>
+> - LACF 3 packets are received, listed, gated to APRS-IS and repeated (as LACF 3, with a signal report) always.
+> - Sending this station's own packets as LACF 3 is **off**: choose it under Settings, Beacon, Format.
+>   Stations without this draft cannot read them.
+>
+> Install: `git clone -b lacf3-dev2 https://github.com/radiohound/lora-aprs-pi.git`, then `sudo ./install.sh`.
+
 A LoRa APRS station for a Raspberry Pi with a LoRa HAT, set up from your phone.
 
 - Receives LoRa APRS packets and lists everything it hears with signal strength,
