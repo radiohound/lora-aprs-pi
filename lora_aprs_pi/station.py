@@ -416,6 +416,10 @@ class Station:
         able = self.simulate or neural.folder()
         return "neural-ec" if able and self.voice and self.voice.auto.neural(time.monotonic()) else "2400ec"
 
+    def call_speech(self, setting, asked, sf):
+        """What is sent in a call: the codec the call asked for, or on "auto" neural once the other station can play it."""
+        return self.speech_mode("auto") if setting == "auto" and asked == "2400ec" and sf == 7 else asked
+
     def talk_start(self):
         """(id, None) when a transmission began, else (None, why not)."""
         state, call_params = self.calls.state(), self.calls.params()
@@ -448,8 +452,7 @@ class Station:
             sf, freq, mode, extra = vc["sf"], vc["freq_mhz"], chosen, {}
             if state == voicecall.IN_CALL:
                 sf, freq, mode = call_params.sf, call_params.mhz, call_params.mode
-                if vc["mode"] == "auto" and mode == "2400ec" and sf == 7:
-                    mode = chosen             # the call's sound, neural once the other station has shown it can play it
+                mode = self.call_speech(vc["mode"], mode, sf)
                 here = self._our_position()
                 if vc["record"] and self.gps_now()[1] is None:
                     here = None                      # testing: never send a position we aren't at
@@ -489,6 +492,8 @@ class Station:
         out = {"power": {"gain": prof["pa_gain_db"], "max_chip": chip},     # to show antenna power
                "enabled": vc["play"], "one_radio": self.one_radio(), "freq_mhz": vc["freq_mhz"], "sf": vc["sf"], "mode": vc["mode"], "sends": self.speech_mode(vc["mode"]), "settings": vc,
                "stations": stations, "call": self.calls.status(here[:2] if here else None)}
+        if out["call"].get("state") == voicecall.IN_CALL and out["call"].get("mode"):
+            out["call"]["mode"] = self.call_speech(vc["mode"], out["call"]["mode"], out["call"].get("sf"))
         t, v = self.talker, self.voice
         if not out["enabled"]:
             out["state"] = "off"

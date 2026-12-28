@@ -181,6 +181,7 @@ class TwoStations(unittest.TestCase):
             ident, why = a.talk_start()
             self.assertIsNone(why)
             self.assertEqual(a.talker.mode, voicefec.NEURAL_EC_MODE if mode == "neural-ec" else voicefec.EC_MODE)
+            self.assertEqual(a.voice_status()["call"]["mode"], mode)       # what the screen says
             a.talk_stop(ident)
             self.assertTrue(wait(lambda: a.talker is None))
         b.calls.end()

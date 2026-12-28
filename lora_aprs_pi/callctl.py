@@ -369,17 +369,18 @@ class CallControl:
         with self.lock:
             if not self.mine or self.call.state != voicecall.IN_CALL:
                 return
-            sent = {}
+            sent, speech = {}, None
             for raw in packets:
                 ec = voicefec.unpack_any(raw)
                 if ec:
-                    sent[ec["seq"]] = raw.hex()
+                    sent[ec["seq"]], speech = raw.hex(), ec["mode"]
                 elif len(raw) > 3 and raw[0] >> 4 == voicelink.K_VOICE:
-                    sent[raw[1] | raw[2] << 8] = raw.hex()
+                    sent[raw[1] | raw[2] << 8], speech = raw.hex(), raw[0] & 15
             if not sent:
                 return
             rec = self._mine(time.time())
-            rec.update(total=len(sent), sent=sent, sent_dbm=antenna_dbm)
+            rec.update(total=len(sent), sent=sent, sent_dbm=antenna_dbm,      # and the speech really sent, not the one the call asked for
+                       mode={0: "3200", 1: "2400", 3: "1600", 4: "2400ec", 5: "neural", 6: "neural-ec"}.get(speech, rec["mode"]))
             self._place(rec)
             self.test = rec if self.store.save(rec) else None
 
