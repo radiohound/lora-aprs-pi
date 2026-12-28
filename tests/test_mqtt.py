@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from lora_aprs_pi import config, frames, mqtt
+from lora_aprs_pi import voice, voicefec, voicelink, config, frames, mqtt
 
 RADIO = {"freq_mhz": 433.775, "bw_khz": 125, "sf": 12, "cr": 5}
 PKT = b"N0TEST-7>APLRT1,K6ATV-10*,WIDE2-1:!3704.20N/12133.80W>trail"
@@ -109,6 +109,37 @@ class TestEvents(unittest.TestCase):
         self.assertIsNone(p["heard_from"])
         p = self.ev.rx(frames.PLAIN + b"A>B,WIDE1-1:x", -90, 5, 0, b"A>B,WIDE1-1:x")["packet"]
         self.assertEqual((p["heard_from"], p["direct"]), ("A", True))
+
+    def test_a_lacf_frame_carries_the_bytes_as_received(self):
+        raw = b"<\xff\x03" + bytes(range(20))
+        e = self.ev.rx(raw, -101.4, -7.25, 312, PKT)
+        self.assertEqual((e["frame"]["class"], e["frame"]["raw_hex"]), ("hybrid", raw.hex()))
+        private = b"K6ATV-7>APLRT1,NOGATE:>x"
+        self.assertIsNone(self.ev.rx(raw, -101.4, -7.25, 312, private))     # nothing at all leaves for a private path
+        self.assertNotIn("raw_hex", self.ev.rx(raw, -101.4, -7.25, 312, None)["frame"])
+        self.assertNotIn("raw_hex", self.ev.rx(frames.PLAIN + PKT, -101.4, -7.25, 312, PKT)["frame"])
+
+    def test_voice_packets_make_no_event_on_any_setting(self):
+        me = b"K6ATV-1"
+        ec = voicefec.pack(voice.K_VOICE << 4 | voicefec.EC_MODE, 3, b"ab", [bytes(6)] * voicefec.FRAMES)
+        packets = [ec, ec + b"\x04",
+                   bytes([voice.K_CFG << 4 | 4, 0, 0, 7, 0x40, 4]) + me,
+                   bytes([voice.K_END << 4 | 4, 0, 0, 9, 0]) + me,
+                   voicelink.hello("K6ATV-1"), voicelink.bye("K6ATV-1"),
+                   voicelink.pack_result(4, {0, 1}, 3, -90, -100, 5, "K6ATV-1"),
+                   bytes([voicelink.K_POS << 4, 0, 0]) + voicelink.pack_position((37.0, -121.0)) + me]
+        for mode, (size, count, _) in voice.MODES.items():
+            packets.append(bytes([voice.K_VOICE << 4 | mode, 5, 0]) + bytes(size * count) + b"xx")
+        for raw in packets:
+            self.assertIsNone(self.ev.rx(raw, -90, 5, 0, None), raw.hex())
+        self.assertEqual(self.ev.status()["received"]["parse_failed"], 0)
+
+    def test_other_unreadable_frames_are_still_reported(self):
+        for raw in (bytes(53), bytes([0x21]) + bytes(20), b"hello there", bytes([0x60, 0, 0]) + b"\x00\x01",
+                    bytes([0x10, 9, 9]) + bytes(10), b"<\xff\x05junk", bytes(150)):
+            e = self.ev.rx(raw, -90, 5, 0, None)
+            self.assertEqual(e["frame"]["outcome"], "parse_failed", raw.hex())
+        self.assertIsNotNone(self.ev.rx(None, -125, -15, 10, None))         # CRC errors as before
 
     def test_private_packets_are_counted_but_never_sent(self):
         for pkt in (b"A>B,RFONLY:x", b"A>B,nogate:x", b"A>B,WIDE1-1,RFONLY-1:x"):

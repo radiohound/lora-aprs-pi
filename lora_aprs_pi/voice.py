@@ -18,7 +18,7 @@ import subprocess
 import threading
 import time
 
-from . import neural, voicefec
+from . import neural, voicefec, voicelink
 
 log = logging.getLogger("voice")
 
@@ -32,6 +32,41 @@ MAX_GAP = 12                  # lost packets filled with silence; a longer hole 
 # Silence in front of an error-corrected transmission. A block can be played only when the next packet is in (0.12 s); the rest
 # is slack, so that a late packet does not leave the sound card with nothing and break up the speech.
 EC_SLACK_S = 0.3
+
+
+_CALL = re.compile(rb"[A-Za-z0-9 ./-]{1,9}")
+
+
+def is_voice(raw):
+    """True when the bytes are a LoRa Voice packet, by their format alone (not the channel or the settings): 2400 EC speech,
+    or one of the pager's packet kinds with the length and fixed bytes of that kind. Anything else is not voice."""
+    if len(raw) < 3 or raw.startswith(b"<\xff"):
+        return False
+    if voicefec.unpack_any(raw):
+        return True
+    kind, mode, n = raw[0] >> 4, raw[0] & 15, len(raw)
+    if kind == K_VOICE:                             # speech, with or without the two slow-data bytes and the end mark
+        if mode not in MODES:
+            return False
+        size, count, _ = MODES[mode]
+        return n - 3 - size * count in (0, 2, 3) and raw[2] == 0
+    if raw[1] or raw[2]:                            # every other kind has no sequence number
+        return False
+
+    def call_from(at):
+        return n > at and _CALL.fullmatch(raw, at) is not None
+
+    if kind == K_CFG:
+        return call_from(6)
+    if kind == K_END:
+        return call_from(5)
+    if kind == voicelink.K_RESULT:
+        return n > 9 and raw[8] <= 33 and call_from(9 + raw[8])
+    if kind in (voicelink.K_BYE, voicelink.K_HELLO):
+        return mode == 0 and call_from(3)
+    if kind == voicelink.K_POS:
+        return mode == 0 and call_from(9)
+    return False
 
 
 def find_device(configured, way, proc="/proc/asound"):
