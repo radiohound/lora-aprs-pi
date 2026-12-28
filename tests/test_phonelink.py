@@ -114,6 +114,20 @@ class TestAutoCodec(unittest.TestCase):
         a.note("n0test-9", True, 60)
         self.assertTrue(a.neural(70))
 
+    def test_a_phone_that_answers_calls(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = Station(os.path.join(d, "config.json"), simulate=True)
+            asked = []
+            st.calls.on_control = lambda *a: asked.append(a) or True
+            st.ble = type("B", (), {"state": "listening"})()
+            st.phone_answers = True
+            self.assertTrue(st._call_word("N0TEST-7", "VOICE? 433.200 SF7 2401"))
+            self.assertEqual(asked, [])                          # taken, and nothing rang
+            st.ble.state = "advertising"                         # the phone has gone
+            st._call_word("N0TEST-7", "VOICE? 433.200 SF7 2401")
+            self.assertEqual(len(asked), 1)
+            st.ble = None
+
     def test_the_station_settles_auto(self):
         with tempfile.TemporaryDirectory() as d:
             st = Station(os.path.join(d, "config.json"), simulate=True)

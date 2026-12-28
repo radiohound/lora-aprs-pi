@@ -70,7 +70,8 @@ class Station:
         self.calls.choose = self.speech_mode
         self.recordings = parrot.Store(os.path.join(state_dir, "recordings"))
         self.calls.store = self.recordings
-        self.messenger.control_hook = self.calls.on_control
+        self.phone_answers = False
+        self.messenger.control_hook = self._call_word
         self.radio_channels = []             # what the radio was last told to listen on
         self.listen_until = 0.0              # the page is on the talk screen (one-radio boards)
         self.is_position_due = time.time() + FIRST_BEACON_DELAY_S
@@ -224,7 +225,9 @@ class Station:
             with self.lock:
                 cfg = copy.deepcopy(self.cfg)
             call = cfg["station"]["callsign"]
-            if what == b"Q":
+            if what == b"H" and rest:
+                self.phone_answers = rest[0] != 0          # the app answers voice calls itself
+            elif what == b"Q":
                 ble.reply(phonelink.answer("Q", phonelink.version_text(VERSION)))
             elif what == b"V" and len(rest) >= 2:
                 why = phonelink.OK
@@ -256,6 +259,8 @@ class Station:
                     self.beacon_now_flag.set()
                     said = "Beacon asked for: the Pi sends it"
                 ble.reply(phonelink.answer("M", said.encode("ascii")))
+        if ble.state not in ("listening", "connected"):
+            self.phone_answers = False
         if pv.on and (pv.expired(time.monotonic()) or ble.state not in ("listening", "connected")):
             pv.stop()
 
@@ -408,6 +413,14 @@ class Station:
         if self.calls.state() == voicecall.IDLE and time.monotonic() < self.listen_until:
             return vc["freq_mhz"], vc["sf"]
         return None
+
+    def _call_word(self, sender, text):
+        """A message that may be a voice call's. While a connected app answers calls itself, and we have no call of our own, the words
+        are acknowledged and not shown, and this station neither rings nor answers."""
+        if (self.phone_answers and self.ble and self.ble.state in ("listening", "connected") and self.calls.state() == voicecall.IDLE
+                and voicecall.parse(text)):
+            return True
+        return self.calls.on_control(sender, text)
 
     def speech_mode(self, mode):
         """The speech setting to send with: what voice.mode says, or for "auto" the best that everyone heard lately can play."""
