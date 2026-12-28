@@ -1,0 +1,3 @@
+# LACF 3.0.0-dev.2 trial list, exact strings, no permanent allocations.
+0 APLRG1
+1 APLRT1
