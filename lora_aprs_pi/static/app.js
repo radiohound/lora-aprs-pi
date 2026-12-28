@@ -630,7 +630,12 @@ function boardChanged() {
   const want = Number($("[name='radio.power_dbm']").value);
   const gain = $("#profiles").value === "custom" ? Number($("[name='radio.custom.pa_gain_db']").value) : p.pa_gain_db;
   const maxChip = $("#profiles").value === "custom" ? Number($("[name='radio.custom.max_chip_dbm']").value) : p.max_chip_dbm;
-  const chip = Math.max(-9, Math.min(maxChip, Math.round(want - gain)));
+  let chip = Math.max(-9, Math.min(maxChip, Math.round(want - gain)));
+  const by = $("#profiles").value !== "custom" && p.antenna_by_chip;       // a measured curve, not a flat gain
+  if (by) {
+    const ok = Object.keys(by).map(Number).filter((c) => by[c] <= want + 0.5);
+    chip = ok.length ? Math.max(...ok) : -9;
+  }
   if (p.power_levels) {
     const below = p.power_levels.filter((x) => x <= Math.trunc(want));
     const sent = below.length ? Math.max(...below) : Math.min(...p.power_levels);
@@ -639,7 +644,7 @@ function boardChanged() {
     return;
   }
   $("#power-hint").textContent =
-    `The chip will be set to ${chip} dBm, about ${chip + gain} dBm at the antenna. This board goes up to about ${maxChip + gain} dBm.`;
+    `The chip will be set to ${chip} dBm, about ${by ? by[chip] : chip + gain} dBm at the antenna. This board goes up to about ${by ? by[maxChip] : maxChip + gain} dBm.`;
 }
 $("#board").addEventListener("change", boardPicked);
 $("#module").addEventListener("change", modulePicked);
