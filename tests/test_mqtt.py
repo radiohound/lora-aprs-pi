@@ -115,6 +115,16 @@ class TestEvents(unittest.TestCase):
             self.assertIsNone(self.ev.rx(frames.PLAIN + pkt, -90, 5, 0, pkt))
         self.assertEqual(self.ev.received["plain"], 3)
 
+    def test_messages_are_counted_but_never_sent(self):
+        ev = mqtt.Events("N0CALL", RADIO)
+        for text in (b"N0TEST-7>APLRT1::N0CALL-1 :hello{1", b"N0TEST-7>APLRT1,WIDE1-1::N0CALL-1 :ack1",
+                     b"N0TEST-7>APLRT1:}N0TEST-9>APRS,TCPIP,N0TEST-7*::N0CALL-1 :hi{2"):
+            self.assertIsNone(ev.rx(frames.PLAIN + text, -90, 5, 0, text))
+        for text in (PKT, b"N0TEST-7>APLRT1:>message of the day: none",
+                     b"N0TEST-7>APLRT1:}N0TEST-9>APRS,TCPIP,N0TEST-7*:>from the internet"):
+            self.assertIsNotNone(ev.rx(frames.PLAIN + text, -90, 5, 0, text))
+        self.assertEqual(ev.status()["received"]["plain"], 6)
+
     def test_crc_errors_carry_no_bytes_and_are_limited(self):
         e = self.ev.rx(None, -125, -15, 10, None)
         self.assertEqual((e["reception"]["crc_valid"], e["frame"]["outcome"], e["packet"]), (False, "crc_error", None))
