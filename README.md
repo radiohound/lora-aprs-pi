@@ -410,12 +410,13 @@ The details are already filled in (server `mqtt.lora-aprs.org`, port `1884`, use
 password `lora-aprs`, topic `lora-aprs`); tick the box and save. It needs your callsign,
 and an internet connection, so it stays quiet while the Pi is on its own hotspot.
 
-- **What it sends**, under `lora-aprs/<your callsign>/`: each packet heard (the same content
-  that is on the air and on APRS-IS) with its signal figures; the size and type of each
-  frame sent; and a status line each minute (uptime, noise floor, counts). These are the
-  same messages the ESP32 iGate sends, so the map treats both alike.
-- **What it never sends**: your settings, passwords or WiFi details; packets with RFONLY or
-  NOGATE anywhere in the path; and the bytes of damaged frames.
+- **What it sends**, under `lora-aprs/<your callsign>/`: each packet heard except messages (the
+  same content that is on the air and on APRS-IS) with its signal figures; the size and type of each
+  frame sent; and a status line each minute (uptime, noise floor, counts). The lines are laid
+  out as the ESP32 iGate's are, so the map treats both alike.
+- **What it never sends**: messages (acks, remote commands and bulletins included), though
+  they are counted in the status line; your settings, passwords or WiFi details; packets with
+  RFONLY or NOGATE anywhere in the path; and the bytes of damaged frames.
 - **Please note**: the connection is not encrypted, and the login is shared and public.
   Untick the box to stop at any time. Status → MQTT shows whether it is connected and how
   many messages have gone.

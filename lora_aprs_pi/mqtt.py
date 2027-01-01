@@ -16,6 +16,9 @@ Packets with RFONLY or NOGATE anywhere in the header are counted but never
 sent, and neither are the bytes of a damaged (CRC error) frame, since a damaged
 private packet could no longer be recognised as private.
 
+Messages (acks, remote commands and bulletins are messages too) are counted but
+never sent.
+
 The MQTT client is a small MQTT 3.1.1 publisher written here (QoS 0), so no
 extra package is needed. The collector's broker takes a shared, public login on
 its plain port 1884 and lets a station write only under its own client id,
@@ -64,6 +67,14 @@ def private_path(tnc2):
         return True
     head = head.upper()
     return b"RFONLY" in head or b"NOGATE" in head
+
+
+def is_message(tnc2):
+    """True for a message, also one an iGate has put inside a third-party packet."""
+    info = tnc2.partition(b":")[2]
+    while info.startswith(b"}"):
+        info = info[1:].partition(b":")[2]
+    return info.startswith(b":")
 
 
 def _is_alias(hop):
@@ -159,8 +170,8 @@ class Events:
                           packet=None)
             return ev
         self.received[cls] += 1
-        if private_path(text):
-            return None                              # its sender asked for it to stay off the internet
+        if private_path(text) or is_message(text):
+            return None                              # a message, or its sender asked for it to stay off the internet
         ev = self._head("rx")
         if ev:
             ev.update(reception={"crc_valid": True, "radio": self._radio(heard), "local": local},
