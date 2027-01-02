@@ -24,7 +24,11 @@ def main():
     logging.basicConfig(level=logging.INFO, stream=sys.stdout,
                         format="%(levelname)s %(name)s: %(message)s")
 
+    if args.simulate:
+        from .sim_radio import SimRadio
+        SimRadio.chatty = True                       # pretend stations react to what you send
     station = Station(args.config, simulate=args.simulate)
+    station.offline = args.simulate                  # made-up stations must never reach APRS-IS or the map
     wifi = None if (args.no_wifi or args.simulate) else Wifi(station.cfg["wifi"])
     if wifi:
         station.on_wifi_settings = wifi.apply_settings

@@ -347,7 +347,7 @@ To see radio problems, restarts and messages from Semtech's library:
   saved. One that you can't explain means the radio restarted.
 - `hal:` lines are errors and warnings from Semtech's library. The same kind is
   shown at most once a minute. One line does not necessarily mean a fault.
-- **No answer from the radio**, with a different HAT on the Status page: the board has
+- **No answer from the radio**, with a different HAT under Details on the front panel: the board has
   not been changed on the setup page.
 - **No answer from the gateway module:** check that the board is seated, that SPI is
   on (reboot once after installing) and that no packet forwarder is running.
@@ -391,7 +391,7 @@ None of these exists yet, and none is promised.
 With a USB headset on the Pi (any one: it is found by itself; a separate USB
 microphone and speaker work too) and **Settings → Voice → Voice over LoRa
 (experimental)** ticked, the station plays voice heard on `voice.freq_mhz` (433.200), and the
-web page's **Voice** tab has a hold-to-talk button that uses the headset's
+web page's **Calls** page has a hold-to-talk button that uses the headset's
 microphone. It needs `sox` and Codec2 (`libcodec2`). `voice.mode` is what the
 button sends (`2400ec`, or `3200`, `2400`, `1600`); `voice.power_dbm` is the
 radio chip's power while talking (10).
@@ -411,10 +411,10 @@ sent until it moves back.
 
 ### Calls
 
-The Voice tab calls a station the way the pager and T-Deck do, and can be
+**Calls** calls a station the way the pager and T-Deck do, and can be
 called by them: **Voice calls** on at both ends, and the two hearing each other
 directly on the APRS channel (the call is set up with short messages that don't
-show in Messages). Settings are on the same tab. During a call the station still
+show in Messages). Voice settings are under Settings → Voice. During a call the station still
 hears and gates APRS, but holds its own beacons, status, digipeating and
 ordinary messages until the call ends. The pager's "backup copy of speech" is
 not offered.

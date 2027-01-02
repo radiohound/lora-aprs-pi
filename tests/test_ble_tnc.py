@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import time
 import unittest
 
 from lora_aprs_pi import ax25kiss as ax, ble_tnc
@@ -129,6 +130,17 @@ class TestStationSide(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def test_changing_what_the_phone_may_send_leaves_bluetooth_running(self):
+        starts = []
+        self.st._start_ble = lambda: starts.append(1)
+        self.st.cfg["ble"]["enabled"] = True
+        self.assertEqual(self.st.change_settings({"ble": {"tx": "any"}}), {})
+        self.assertEqual(self.st.change_settings({"station": {"callsign": "K6ATV-7"}}), {})
+        self.assertEqual((starts, self.st.cfg["ble"]["tx"]), ([], "any"))
+        self.assertEqual(self.st.change_settings({"ble": {"enabled": False}}), {})
+        self.assertEqual(self.st.change_settings({"ble": {"enabled": True}}), {})
+        self.assertEqual(len(starts), 2)
+
     def test_what_the_radio_hears_goes_to_the_phone(self):
         pkt = b"N0TEST-7>APLRT1,WIDE1-1:!3704.20N/12133.80W>trail"
         self.st._received(frames.PLAIN + pkt, -100.0, 5.0)
@@ -151,6 +163,7 @@ class TestStationSide(unittest.TestCase):
         self.st._ble_tick()
         self.assertEqual((self.st.radio.sent, self.st.ble_refused), ([], 1))
         self.assertEqual(self.st.ble_last_refusal, "only messages are allowed")
+        self.assertIn(self.st._ble_status(self.st.cfg)["refused_s_ago"], (0, 1))      # the front panel says so for a minute
 
     def test_eight_a_minute(self):
         for _ in range(10):
@@ -175,6 +188,40 @@ class TestPairing(unittest.TestCase):
         self.assertTrue(ble_tnc.has_unpaired(objects(Connected=True, Paired=False)))
         self.assertFalse(ble_tnc.has_unpaired(objects(Connected=True, Paired=True)))
         self.assertFalse(ble_tnc.has_unpaired(objects(Connected=False, Paired=False)))
+
+
+class TestPasskey(unittest.TestCase):
+    """What the page's pairing window is drawn from."""
+
+    def test_the_number_is_offered_for_a_minute_with_the_time_left(self):
+        tnc = ble_tnc.BleTnc("LoRa APRS Pi 0001")
+        s = tnc.status()
+        self.assertEqual((s["passkey"], s["passkey_left"], s["paired_s_ago"]), (None, 0, None))
+        tnc._passkey = (4213, time.monotonic() - 15)
+        s = tnc.status()
+        self.assertEqual(s["passkey"], "004213")                  # six figures, leading zeros kept
+        self.assertAlmostEqual(s["passkey_left"], 0.75, delta=0.02)
+        tnc._passkey = (4213, time.monotonic() - ble_tnc.PASSKEY_SHOWN_S - 1)
+        self.assertEqual((tnc.status()["passkey"], tnc.status()["passkey_left"]), (None, 0))
+
+    def test_a_finished_pairing_takes_the_number_down_and_says_so(self):
+        tnc = ble_tnc.BleTnc("LoRa APRS Pi 0001")
+        tnc._passkey = (123456, time.monotonic())
+        tnc._note_paired()
+        s = tnc.status()
+        self.assertEqual((s["passkey"], s["paired_s_ago"]), (None, 0))
+        tnc.stop()
+        self.assertIsNone(tnc.status()["paired_s_ago"])
+
+    def test_a_phone_bluez_remembers_is_known_to_have_paired_by_its_first_write(self):
+        tnc = ble_tnc.BleTnc("LoRa APRS Pi 0001")
+        tnc._note_write("/org/bluez/hci0/dev_AA")                 # an ordinary write, nobody pairing
+        self.assertIsNone(tnc.status()["paired_s_ago"])
+        tnc._passkey, tnc._pairing_device = (123456, time.monotonic()), "/org/bluez/hci0/dev_AA"
+        tnc._note_write("/org/bluez/hci0/dev_BB")                 # another phone, already paired
+        self.assertEqual(tnc.status()["passkey"], "123456")
+        tnc._note_write("/org/bluez/hci0/dev_AA")
+        self.assertEqual((tnc.status()["passkey"], tnc.status()["paired_s_ago"]), (None, 0))
 
 
 class TestSettings(unittest.TestCase):

@@ -214,6 +214,7 @@ class CallControl:
                     c.voice_heard()
                     got["margin"] = round(voicelink.margin(got, c.params.sf))
                     self.report = got
+                    self._note_report(got["rssi_avg"], got["snr"])
                     if self.test:
                         self.test["base_heard"] = {k: got[k] for k in ("got", "total", "rssi_avg", "rssi_min", "snr")}
                         self.store.save(self.test)
@@ -282,7 +283,14 @@ class CallControl:
         if not ours:
             self.peer_position = data.position or self.peer_position
         self.heard_us = data.heard_us or self.heard_us
+        if data.heard_us and not ours:
+            self._note_report(*data.heard_us)
         self.call.voice_heard()
+
+    def _note_report(self, rssi, snr):
+        """The other station said how it hears us: keep it for the Stations pages."""
+        if self.call.peer:
+            self.st.stationlog.report(self.call.peer, rssi, snr, self.call.params.sf, 125, "call", self.st.voice_antenna_dbm())
 
     def _finish_rx(self, total):
         rx, self.rx = self.rx, None

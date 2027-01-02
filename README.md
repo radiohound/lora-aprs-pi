@@ -94,11 +94,11 @@ when you have several Pis.
 2. If not, wait two minutes after power-up, then join the WiFi network
    **LoRa-APRS-Pi** (password `loraaprs`). The setup page should pop up; if it
    doesn't, open `http://192.168.4.1`.
-3. On **Settings**: enter your callsign, choose your
-   [board and module](#choosing-your-board-and-module), set your position, and save.
-4. On **WiFi**: pick your home network to put the Pi on it, and change the
+3. Under **Settings**: on **Station** enter your callsign and set your position, on
+   **Radio** choose your [board and module](#choosing-your-board-and-module), and save.
+4. On **Settings → Network**: pick your home network to put the Pi on it, and change the
    hotspot password.
-5. Set a **settings password** if others share your network.
+5. Set a **settings password** (same page) if others share your network.
 
 ### Choosing your board and module
 
@@ -136,29 +136,132 @@ second a gateway HAT.
 
 ## The page
 
-| Tab | What it shows |
+On a computer a menu runs down the left, and the place you are in opens to show its pages.
+In a phone's browser the places are tabs along the bottom and their pages a row of buttons
+above the page.
+
+| Place | What it shows |
 |---|---|
-| Status | Whether the radio is listening; the noise floor; radio settings; the power in use; APRS-IS login; MQTT; digipeater mode; the GPS, step by step (connected, receiving, position); packet counts, including damaged ones; and the next beacon and status message. **Send beacon now** sends one straight away, and the station's position to APRS-IS. |
-| Heard | Every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
-| Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on the tab counts what you haven't read. |
-| Settings | Callsign, beacon (with a picture of the chosen symbol, the comment and status message), digipeater, iGate, MQTT, radio, GPS (the serial devices found on the Pi are offered as buttons) and the settings password. Changes apply as soon as you save. |
-| WiFi | Join a network, or change and switch to the hotspot. |
+| Front panel | The station drawn as a radio (**Panel** on a phone's tabs; see [The front panel](#the-front-panel)): the frequency, a signal meter, switches for the things you turn on and off, the last stations heard, and calls. |
+| Stations | **Around you**, **Who hears you**, **Compare both ways**, **Channel** and a page for each station (see [Stations](#stations)). **Packets heard**: every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
+| Map | **Who hears whom**, **Where you were heard** and **Offline maps** (see [Map](#map)). |
+| Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on Messages counts what you haven't read. |
+| Calls | Shown once voice is turned on: call a station heard directly, or talk on the voice channel. Under it, **Recordings**: what the range tests kept (see [Voice over LoRa](#voice-over-lora-experimental)). |
+| Settings | Seven pages. **Station**: callsign, symbol (with its picture), comment, status message, position and GPS (the serial devices found on the Pi are offered as buttons). **Radio**: board, module, frequency, speed and power. **Beacon**: how often, path and Smart Beaconing. **Relay and internet**: digipeater, iGate and MQTT. **Phone**: Bluetooth TNC. **Voice**: Voice over LoRa, its channel and headset, incoming calls and range testing. **Network**: join a WiFi network, the hotspot and the settings password. |
 
-The bar under your callsign is the station's lamp: green while listening, amber
-just after transmitting, red when the radio has a problem (with the reason).
+Settings are saved with the **Save** button that appears at the bottom once something has
+changed, together with a count of the changes and **Undo**. It covers all the Settings pages.
 
-**Noise floor** is what the receiver hears between packets (seconds when a packet is
+### The front panel
+
+- **Display:** the frequency, speed and power; lamps for receiving (green while listening, orange
+  when something comes in), transmitting (red) and GPS; a signal
+  meter for the last packet heard straight from its sender (the radio is not read between
+  packets); whether you are getting out; when the next beacon goes. A line appears for anything
+  that needs you: a radio problem, an APRS-IS or MQTT failure, a Bluetooth passkey, a high noise
+  floor, a GPS that has stopped, a phone's packet that was turned down (for a minute, with why).
+- **Switches:** Beacons, APRS-IS, MQTT, Digipeater and Phone, and, from the figures on the display,
+  speed (SF7 or SF12) and power. A tap only shows the choices; a second tap makes the change,
+  the same as saving it under Settings.
+- **Keys:** **Beacon** sends one straight away, and the station's position to APRS-IS. **Talk**
+  (**Message** while voice is off), **Who hears** and **Around** open those pages.
+- **Calls:** a call coming in, or one you are making, shows as a card of its own, so the radio
+  stays as it was; **Answer** or **Decline** there. Once connected, the display shows the call
+  and the keys become **Hold to talk** and **End**.
+- **Details:** noise floor, board, power, beacon and status message, GPS step by step, APRS-IS,
+  MQTT, Bluetooth, digipeater, packet counts (damaged ones included), network, and the last
+  beacon sent.
+
+On the other pages the bar under your callsign is the station's lamp: green while listening,
+amber just after transmitting, red when the radio has a problem (with the reason).
+
+**Noise floor** (under Details) is what the receiver hears between packets (seconds when a packet is
 arriving are left out), averaged over the last minute. On a MeshAdv E22 board a quiet
 site reads about −100 dBm: below −97 shows as quiet, −97 to −85 as a little high, above
 −85 as much too high (something near the antenna is drowning out weak stations; see
 Troubleshooting).
 
-**GPS** shows three steps, each ticked, waiting or failed: connected (the serial device
+**GPS** (under Details) shows three steps, each ticked, waiting or failed: connected (the serial device
 opened), receiving (good NMEA sentences arriving, or "garbled: check the baud rate"),
 and position (no fix yet with the satellites in view, a rough 2D fix, or a good fix with
 the satellites used and HDOP).
 
-<img src="phone.png" alt="The station's Status page on a phone" width="300">
+<img src="phone.png" alt="The front panel on a phone" width="300">
+
+## Stations
+
+The station keeps what it has learned about each other station, in `stations.json` beside the
+settings, so a restart does not forget it (written at most once a minute; a station not heard of
+for 30 days is dropped, and at most 500 are kept).
+
+- **Around you**: grouped into those you hear and that hear you, those that hear you only, those
+  you hear (whether they hear you is not known) and those heard only through a digipeater. Last
+  hour, today or all. Signal is **Strong** with 12 dB or more above what the receiver needs,
+  **Good** from 3 to 12, **Weak** under 3.
+- **Who hears you**: who repeated or answered you, how strongly where a station has said, and in
+  how many of your last 12 beacons. "At least" because a station that did not repeat a beacon may
+  still have heard it. From the strengths reported, a tip on whether less power would do (not
+  shown on a digipeater) and on the coding rate.
+- **One station** (click it), in four tabs. **TX** is how they hear you, **RX** how you hear them.
+  - **Summary**: both directions, and what it has been seen doing. Anything else is "not known",
+    never "no".
+  - **Numbers**: the latest signal each way (strength, SNR, dB to spare, frequency error and the
+    least power that would still keep 10 dB to spare), today's readings as a chart, and what the
+    station has done since you first heard it. The chart fills from the day this is installed.
+  - **Who it hears**: the stations it picked up in the last 24 hours, from the packets it passed on
+    to you and, when it shares its log, from the public map. A station missing from the list is not
+    one it cannot hear.
+  - **Way there**: how its latest packet reached you, hop by hop, how strong each hop was and how
+    that is known, the other ways seen this week, and what is left if the far relay were off.
+- **Compare both ways**: every station that has said how it hears you in the last day, beside how
+  you hear it. The path is the same both ways, so the two strengths should differ only by the two
+  transmit powers. A LoRa APRS packet does not say what power it was sent with, so no verdict is
+  given (**Can't tell**): the page shows both strengths and how far apart they are.
+  **Ask** sends `?APRSSR` to those that can answer, up to four, 15 seconds apart. An antenna that is
+  poor both ways does not show up here.
+- **Channel**: how much of the time the frequency has been busy, over 10 minutes, the last hour or
+  today, and hour by hour for the last day; and who used the air. It adds up the air time of every
+  packet this radio heard (damaged ones included) or sent, as a share of the time it was listening:
+  under 5% is **Quiet**, then **Normal** to 12, **Busy** to 25 and **Crowded** above. Signals too
+  weak to hear are not counted, so the real figure is higher. A radio that hears every SF (a
+  concentrator) also shows each SF on its own, the other frequencies it listens on, and who would do
+  better on SF7 or SF12: SF7 for a station heard with 10 dB to spare on it even at its weakest in
+  the last day, SF12 for one on SF7 with less than 7. Only those two are ever suggested. A
+  one-channel radio counts nothing while it is away on a voice channel. The figures are kept in
+  `channel.json` for two days, written every few minutes.
+
+dB to spare is reckoned as for the power tip: from the SNR up to +5 dB, and above that, where SNR
+stops growing, from the signal strength over the receiver's sensitivity. On strong links it reads
+much higher than the margin on the web map, which uses SNR alone.
+
+**Who it hears**, **Way there** and the [Map](#map) pages read the public map's data files from
+`lora-data.aivu.com` while one of them is open, at most once a minute. It is a download; nothing
+about your station is sent with it. Without internet they show only what your own radio picked up.
+
+What counts as a station hearing you: it repeated your packet as the first digipeater, it
+acknowledged your message with no digipeater in between, the other end of a voice call said how
+it hears you, or it answered `?APRSSR`. That question is sent only when you press **Ask how it hears you** (offered for
+stations running Ricardo's iGate firmware): one short packet, no retries. The answer does not
+show under Messages.
+
+## Map
+
+Three pages, drawn over a map kept on the Pi.
+
+- **Who hears whom:** you and the stations with a known position, heard in the last hour, day or
+  week. **RF links** (off to start with) adds a link for each pair known to have heard each other:
+  Strong (12 dB or more to spare), Good (3 or more) or Weak, thicker for more packets. Tap a
+  station for its figures and for arrows that point to who heard. The links come from your own
+  radio and from the public map, which is not read while RF links are off. The map opens on the
+  stations within 100 km (60 miles) of you; zoom out for the rest, and ◎ brings you back.
+- **Where you were heard** (**Coverage** on a phone): a dot for each place your beacons were sent
+  from in the last hour, day or week: Heard (a digipeater repeated it, or the public map says a
+  station heard it) or No report. Tap one for who heard it. With a GPS on a moving station it fills in
+  as you go.
+- **Offline maps:** add a US state or a European country. The Pi works out the size, then downloads
+  the map to street level from `tiles.aivu.com` (California is about 520 MB, Germany 2.5 GB) and
+  always leaves 500 MB of its card free. After that the browser reads the map from the Pi, with no
+  internet. Without a saved map the stations and links are drawn on a plain background.
 
 ## Messages
 
@@ -219,24 +322,24 @@ program (no code was copied from another implementation).
 
 It needs a GPS and "Use the GPS position"; while on, "Every (minutes)" is not used. Beacons
 from a GPS fix also carry course and speed (`!DDMM.mmN/DDDMM.mmW>090/026…`), so maps show the
-direction of travel. Status → Beacon shows the speed, heading and current rate.
+direction of travel. Front panel → Details → Beacon shows the speed, heading and current rate.
 
 ## iGate (APRS-IS)
 
-Turn on **Send what this station hears to APRS-IS** under Settings → iGate.
+Turn on **Send what this station hears to APRS-IS** under Settings → Relay and internet.
 Gating to APRS-IS is for licensed amateurs.
 
 - **Passcode:** leave it empty and the station works it out from its own
   callsign, the same way other APRS software does. Enter one only if you want a
-  different one, or -1 for a listen-only login. The Status tab says whether the
-  server accepted the login (verified) or not.
+  different one, or -1 for a listen-only login. The front panel says when the
+  server has not accepted the login (verified), and Details says how it went.
 - **What gets gated:** every packet heard, except those with NOGATE, RFONLY,
   TCPIP or TCPXX in the path, general queries (`?APRS?`) and the station's own
   packets. Every copy is gated, duplicates and digipeated copies included: the
   APRS-IS servers drop duplicates themselves and use the copies to see who heard
   whom (aprsc's [IGATE-HINTS](https://github.com/hessu/aprsc/blob/main/doc/IGATE-HINTS.md)).
   Third-party packets are unwrapped and the same rules applied to the packet
-  inside. The Heard tab marks each packet **Gated**, or says why it wasn't.
+  inside. **Packets heard** marks each packet **Gated**, or says why it wasn't.
 - **Byte for byte:** a packet goes to APRS-IS exactly as heard, up to its first
   CR or LF, never decoded and re-encoded, so other iGates' copies match ours.
 - **Nothing is held back:** a packet heard while APRS-IS is down is not sent
@@ -249,27 +352,27 @@ Gating to APRS-IS is for licensed amateurs.
 
 ## Bluetooth LE TNC (phone APRS app)
 
-Settings → **Bluetooth LE TNC**. The station then acts as a **KISS over Bluetooth LE** TNC (the standard in
+Settings → **Phone**. The station then acts as a **KISS over Bluetooth LE** TNC (the standard in
 [hessu/aprs-specs, BLE-KISS-API.md](https://github.com/hessu/aprs-specs)), the same as the
 [LoRa APRS pager](https://github.com/radiohound/lora-aprs-pager) does. A phone app that speaks it (aprs.fi, PocketPacket, RadioMail) sees every packet
 this station hears or beacons, and can have its own messages sent through it. The Pi is the modem; the phone does the map, the messages and the APRS-IS link.
 It is Bluetooth **LE**, not classic Bluetooth: choose "Bluetooth LE" or "BLE TNC" in the app, and the device **LoRa APRS Pi XXXX** (the last four digits of the Pi's address).
 
 - **Hardware:** the Pi's own Bluetooth (Pi 3, 4, 5, Zero W and Zero 2 W have it; a Pi 2 or a Compute Module 3, such as the Nebra Gen 1, does not) or any USB Bluetooth 4.0+ adapter. BlueZ runs it; `install.sh` installs `bluez`, `python3-dbus` and `python3-gi`.
-- **Pairing:** the first time, the phone asks for a 6 digit **passkey**; it is shown on the Status tab (and in the journal) for a minute. A phone that has not paired with the passkey cannot write anything (BlueZ enforces this on the characteristic).
+- **Pairing:** the first time, the phone asks for a 6 digit **passkey**; a window with it comes up over whatever page of the station is open (it is also on the front panel and in the journal) for a minute. A phone that has not paired with the passkey cannot write anything (BlueZ enforces this on the characteristic).
 - **LAPRS (iPhone, under development):** the [LAPRS app](https://github.com/radiohound/lora-aprs-pager#the-iphone-app-under-development) also uses the Pi for voice, with the phone's microphone and speaker: push to talk on the voice channel, and calls to one station, made and answered in the app. The Pi stays quiet while the app is answering calls.
-- **What the phone may send** (setting): messages from your callsign (the default), any packet from your callsign, or nothing. Whatever the setting, a packet goes on the air only if it has **your callsign** (any SSID) as its source, is not a third-party packet, has no internet path (`TCPIP`, `qA…`, `IGATE`), and fits one LoRa frame. This version does not check that the channel is free first. At most 8 a minute. A refused packet is counted on the Status tab with the reason. It goes out as a standard (type 01) frame; it is not repeated by this station's digipeater or gated by its iGate.
+- **What the phone may send** (setting): messages from your callsign (the default), any packet from your callsign, or nothing. Whatever the setting, a packet goes on the air only if it has **your callsign** (any SSID) as its source, is not a third-party packet, has no internet path (`TCPIP`, `qA…`, `IGATE`), and fits one LoRa frame. This version does not check that the channel is free first. At most 8 a minute. A refused packet is counted under Details on the front panel, which also says why for a minute: the app itself cannot be told. It goes out as a standard (type 01) frame; it is not repeated by this station's digipeater or gated by its iGate.
 - **Whose callsign:** a message written in the app goes out under the **app's** callsign, not the station's. Giving the app its own SSID keeps replies for the phone apart from replies for the station.
 - **aprs.fi on iPhone:** sending messages in that app is a paid in-app feature; receiving needs nothing. Its "Transmit using" switch must be on TNC, and the app must be open to transmit. Its position beacons (tocall APFII0, path WIDE1-1,WIDE2-1) are refused with the default setting.
-- **Status:** tried on a Raspberry Pi 4 with a RAK2287 and aprs.fi on an iPhone: pairing, heard packets to the phone, messages both ways and reconnecting after a reboot worked. The not-paired notice on the Status tab has not yet been run on a Pi. Other Pis, apps and Android are untested.
+- **Status:** tried on a Raspberry Pi 4 with a RAK2287 and aprs.fi on an iPhone: pairing, heard packets to the phone, messages both ways and reconnecting after a reboot worked. The not-paired notice on the page has not yet been run on a Pi. Other Pis, apps and Android are untested.
 
 ## Voice over LoRa (experimental)
 
 Push-to-talk voice with a
 [LoRa APRS Pager or T-Deck](https://github.com/radiohound/lora-aprs-pager)
 running its LoRa Voice. It is off, with nothing about it on the page, until you
-tick **Settings → Voice → Voice over LoRa (experimental)**. A **Voice** tab then
-appears, from which you can:
+tick **Settings → Voice → Voice over LoRa (experimental)**. **Calls** then
+appears in the menu, from which you can:
 
 - **Call a station** and be called, as between a pager and a T-Deck: it rings,
   you answer, you hold the button to talk and let go to listen. Turn **Voice
@@ -277,8 +380,8 @@ appears, from which you can:
   channel, where the call is set up.
 - **Talk on the channel without a call**: anyone using **Monitor voice channel**
   hears you.
-- Choose the voice channel, spreading factor, speech rate, power, microphone
-  gain, headset volume, ringing, and answering by itself (your own callsign only).
+- Under **Settings → Voice**, choose the voice channel, spreading factor, speech rate, power,
+  microphone gain, headset volume, ringing, and answering by itself (your own callsign only).
 
 **You need** a USB headset, or a USB microphone and speaker, plugged into the Pi;
 it is found by itself. You talk and listen there, not through the phone showing
@@ -310,7 +413,7 @@ ticked too) and take a second one, or a pager or T-Deck, out with you.
   lost.
 - **Damaged 2400 EC packets** (bad CRC) are repaired where possible, as the pager does, and the
   record counts them. A callsign or position is never taken from one.
-- **Recordings** are on the home station's Voice tab: audio, your position and distance (when
+- **Recordings** are on the home station's Recordings page (under Calls): audio, your position and distance (when
   your radio sends a position), lost and damaged packets, RSSI, SNR and the noise floor (not on
   concentrator boards). Each has a packet log with the raw bytes, and all of them download as a
   spreadsheet. They are kept in `/etc/lora-aprs-pi/recordings` until you delete them; recording
@@ -320,7 +423,7 @@ ticked too) and take a second one, or a pager or T-Deck, out with you.
   antenna* under Radio, so raise that too if you want a strong echo.
 
 On the station you take with you, tick **Record my range tests** (leave Parrot mode off), and
-**Use the GPS position** under Beacon. Its Voice tab then keeps, for each transmission: what you
+**Use the GPS position** under Station. Its Recordings page then keeps, for each transmission: what you
 sent, what the parrot heard, the echo (audio, lost packets, how many came back identical), RSSI,
 SNR, noise floor, your position, speed, distance and the GPS time. A call that gets no answer is
 recorded too, with where you were.
@@ -387,7 +490,7 @@ test, so it played no part in these figures.
 
 ## MQTT (the LoRa APRS map)
 
-Settings → **MQTT** sends what this station hears to the
+Settings → **Relay and internet** → Share with the map sends what this station hears to the
 [tiles.aivu.com/lora](https://tiles.aivu.com/lora) map, and lets the developers see how
 the network is doing and where problems are: signal strength
 and quality (RSSI, SNR, frequency offset), the noise floor and damaged frames. Every station that reports makes the picture of real
@@ -405,12 +508,12 @@ and an internet connection, so it stays quiet while the Pi is on its own hotspot
   they are counted in the status line; voice packets, heard or sent; your settings, passwords or
   WiFi details; packets with RFONLY or NOGATE anywhere in the path; and the bytes of damaged frames.
 - **Please note**: the connection is not encrypted, and the login is shared and public.
-  Untick the box to stop at any time. Status → MQTT shows whether it is connected and how
+  Untick the box to stop at any time. The MQTT switch and Details show whether it is connected and how
   many messages have gone.
 
 ## Digipeater
 
-Choose under Settings → Digipeater:
+Choose under Settings → Relay and internet:
 
 | Mode | Repeats |
 |---|---|
@@ -444,8 +547,8 @@ on-air test yet.
 ## Hearing your beacon repeated
 
 When a digipeater repeats this station's beacon and the station hears the
-repeat, the Heard tab marks it **Your beacon, via** the digipeater, with how
-well you heard the repeat.
+repeat, **Packets heard** marks it **Your beacon, via** the digipeater, with how
+well you heard the repeat. **Stations → Who hears you** gathers this per station.
 
 ## Transmit power
 
@@ -556,6 +659,10 @@ make test       # runs all the tests
 make run        # a pretend radio at http://localhost:8080
 ```
 
+With the pretend radio a few made-up stations are heard now and then, a pretend digipeater
+repeats your beacon, and a pretend iGate (N0DEMO-10) answers **Ask how it hears you**.
+Run this way it never connects to APRS-IS or the map, so nothing made up gets out.
+
 ## Files
 
 | Path | What it is |
@@ -574,8 +681,12 @@ make run        # a pretend radio at http://localhost:8080
 | `lora_aprs_pi/messages.py` | APRS messages: conversations, acks, retries, group text, bulletins, delete and undo |
 | `lora_aprs_pi/emoticons.py` | ASCII emoticons the page draws as icons |
 | `lora_aprs_pi/station.py` | The station: radio loop, heard list, beacons |
+| `lora_aprs_pi/stationlog.py` | What is known about each other station, and the Stations pages' data |
+| `lora_aprs_pi/mapfeed.py` | Who hears whom from the public map, for the Map pages, **Who it hears** and **Way there** |
+| `lora_aprs_pi/maps.py`, `pmtiles.py`, `regions.json` | The downloaded maps: cutting a state or country out of the large map files, and the outlines |
 | `lora_aprs_pi/igate.py` | APRS-IS connection, passcode, gating rules |
 | `lora_aprs_pi/static/symbols/` | The APRS symbol pictures shown in Settings: the [aprs.fi set by OH7LZB](https://github.com/hessu/aprs-symbols), under its own terms (see the README there) |
+| `lora_aprs_pi/channel.py` | How busy the channel has been: air time by minute and hour |
 | `lora_aprs_pi/mqtt.py` | The map feed: event lines and a small MQTT client |
 | `lora_aprs_pi/digi.py` | Digipeater path rules |
 | `lora_aprs_pi/smartbeacon.py` | Smart Beaconing: beacon rate from speed, extra beacons on turns |
@@ -585,6 +696,9 @@ make run        # a pretend radio at http://localhost:8080
 | `lora_aprs_pi/gps.py` | Optional NMEA GPS on a serial port |
 | `/etc/lora-aprs-pi/config.json` | Your settings, on the Pi |
 | `/etc/lora-aprs-pi/messages.json` | Your messages, groups and quick replies |
+| `/etc/lora-aprs-pi/stations.json` | The stations heard, for the Stations pages |
+| `/etc/lora-aprs-pi/channel.json` | The air time counted for the Channel page |
+| `/etc/lora-aprs-pi/maps/` | The downloaded maps |
 
 Logs: `journalctl -u lora-aprs-pi -f`
 
@@ -599,12 +713,12 @@ Logs: `journalctl -u lora-aprs-pi -f`
   Pi's Ethernet address. WiFi needs a country set
   (`sudo raspi-config` → Localisation → WLAN country), and NetworkManager, which
   Raspberry Pi OS Bookworm uses by default. Some USB WiFi adapters can't be a hotspot,
-  the one in a Nebra miner included; the WiFi page says so.
+  the one in a Nebra miner included; the Network page says so.
 - **Nothing heard**: check the antenna, and that the frequency, SF, bandwidth and
   coding rate match the stations around you.
 - **aprs.fi credits another iGate for a packet this station gated**: APRS-IS keeps
   only the first copy of a packet and drops copies arriving in the next 30 seconds
-  or so. Whichever iGate is fastest gets the credit; the Heard tab still says
+  or so. Whichever iGate is fastest gets the credit; **Packets heard** still says
   Gated.
 - **Your digipeating doesn't show on aprs.fi**: same reason. When an iGate hears the
   original directly, the repeated copy arrives later and is dropped as a
@@ -629,3 +743,15 @@ Logs: `journalctl -u lora-aprs-pi -f`
 ## Licence
 
 MIT.
+
+Included with it, under their own licences:
+
+- [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 5.24.2 (BSD 3-clause) and
+  [PMTiles](https://github.com/protomaps/PMTiles) 4.5.0 (BSD 3-clause, with fflate, MIT), in
+  `lora_aprs_pi/static/vendor/`
+- Noto Sans, for the map's labels (SIL Open Font License), in `lora_aprs_pi/static/fonts/`
+- the APRS symbol pictures (see the README beside them)
+
+The state and country outlines are from the US Census Bureau and Natural Earth (public domain).
+Downloaded maps are © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL),
+on the [Protomaps](https://protomaps.com) base map.

@@ -54,37 +54,174 @@ function inMinutes(s) {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-// ---------- tabs ----------
+// ---------- places and pages ----------
 
-const tabs = ["status", "heard", "messages", "voice", "settings", "wifi"];
-function show(name) {
-  for (const t of tabs) {
-    $(`#tab-${t}`).hidden = t !== name;
-    $(`#t-${t}`).setAttribute("aria-selected", String(t === name));
+// Each page: the place in the menu it belongs to, and the section that shows it. The settings
+// pages are parts of one form, so that one Save covers them all.
+const PAGES = {
+  status:   { place: "status",   section: "status",   hash: "status" },
+  around:   { place: "stations", section: "around",   hash: "stations" },
+  hears:    { place: "stations", section: "hears",    hash: "stations/hears-you" },
+  one:      { place: "stations", section: "one",      hash: "stations/call", menu: "around" },      // one station
+  compare:  { place: "stations", section: "compare",  hash: "stations/compare" },
+  channel:  { place: "stations", section: "channel",  hash: "stations/channel" },
+  heard:    { place: "stations", section: "heard",    hash: "stations/heard" },
+  messages: { place: "messages", section: "messages", hash: "messages" },
+  map:      { place: "map",      section: "map",      hash: "map" },
+  coverage: { place: "map",      section: "map",      hash: "map/heard" },
+  offline:  { place: "map",      section: "offline",  hash: "map/offline" },
+  calls:    { place: "calls",    section: "voice",    hash: "calls", own: true },      // what the place itself opens
+  recordings: { place: "calls",  section: "recordings", hash: "calls/recordings" },
+  station:  { place: "settings", section: "settings", hash: "settings/station", title: "Station",
+              lede: "Who this station is, and where it is." },
+  radio:    { place: "settings", section: "settings", hash: "settings/radio", title: "Radio",
+              lede: "The radio hardware, and how it talks." },
+  beacon:   { place: "settings", section: "settings", hash: "settings/beacon", title: "Beacon",
+              lede: "When and how this station announces itself. Who it is and where it is are under Station." },
+  relay:    { place: "settings", section: "settings", hash: "settings/relay", title: "Relay and internet",
+              lede: "What this station passes on for others." },
+  phone:    { place: "settings", section: "settings", hash: "settings/phone", title: "Phone",
+              lede: "A phone app connected to this station over Bluetooth." },
+  voice:    { place: "settings", section: "settings", hash: "settings/voice", title: "Voice",
+              lede: "Talk with a pager or T-Deck through a USB headset on the Pi. Not encrypted." },
+  network:  { place: "settings", section: "settings", hash: "settings/network", title: "Network",
+              lede: "How you reach this page." },
+};
+const SECTIONS = ["status", "around", "hears", "one", "compare", "channel", "heard", "map", "offline", "messages", "voice", "recordings", "settings"];
+const STATION_TABS = ["summary", "numbers", "who", "way"];
+let page = null;
+let openCall = "";            // the station the page "one" shows
+let openTab = "summary";      // and which of its tabs
+
+// What the address after # asks for. Links made before the menu still work.
+function pageFor(hash) {
+  const [a, b, ...rest] = hash.replace(/^#/, "").split("/");
+  if (a === "settings") return PAGES[b] && PAGES[b].section === "settings" ? b : "station";
+  if (a === "stations") {
+    if (b === "call" && rest.length) {
+      try { openCall = decodeURIComponent(rest[0]).toUpperCase(); } catch (e) { return "around"; }
+      openTab = STATION_TABS.includes(rest[1]) ? rest[1] : "summary";
+      return "one";
+    }
+    return b === "heard" ? "heard" : b === "hears-you" ? "hears" : b === "compare" ? "compare" : b === "channel" ? "channel" : "around";
   }
-  if (name === "heard") { unseen = 0; badge(); }
-  if (name === "messages" && typeof messagesShown === "function") messagesShown();   // (messages.js loads after this file)
-  if (name === "settings") loadSettings();
-  if (name === "wifi") loadWifi();
-  history.replaceState(null, "", `#${name}`);
+  if (a === "calls" || a === "voice") return b === "recordings" ? "recordings" : "calls";      // "voice": links made before
+  if (a === "map") return b === "heard" ? "coverage" : b === "offline" ? "offline" : "map";
+  if (a === "wifi") return "network";
+  return PAGES[a] ? a : "status";
 }
-for (const t of tabs) $(`#t-${t}`).addEventListener("click", () => show(t));
+
+function show(name) {
+  const from = page;
+  page = PAGES[name] ? name : "status";
+  document.body.dataset.page = page;
+  const p = PAGES[page];
+  for (const s of SECTIONS) $(`#tab-${s}`).hidden = s !== p.section;
+  mark();
+  if (page === "heard") { unseen = 0; badge(); }
+  if (p.section === "settings") showSettingsPage(page, from);
+  if (page === "messages" && typeof messagesShown === "function") messagesShown();   // (messages.js loads after this file)
+  // messages.js keeps its own address for a conversation, so leave that one as it is
+  const hash = page === "one" ? `${p.hash}/${encodeURIComponent(openCall)}${openTab === "summary" ? "" : `/${openTab}`}` : p.hash;
+  if (page !== "messages" || !location.hash.startsWith("#messages")) history.replaceState(null, "", `#${hash}`);
+  if (from && (from !== page || page === "one")) window.scrollTo(0, 0);
+  if (p.place === "stations" && typeof stationsShown === "function") stationsShown(page);   // (stations.js and voice.js load later)
+  if (p.place === "calls" && typeof callsShown === "function") callsShown();
+  if (p.place === "map" && typeof mapShown === "function") mapShown(page);      // (map.js loads later too)
+  if (page === "status" && typeof panelShown === "function") panelShown();      // (panel.js loads later too)
+}
+window.addEventListener("hashchange", () => show(pageFor(location.hash)));
+
+// The pages of a place that can be opened now (Calls only once voice is chosen).
+function pagesOf(place) {
+  return [...document.querySelectorAll(`.menu .pages[data-of="${place}"] a`)].filter((a) => !a.hidden);
+}
+
+// Shows where you are in the menu: the place you are in opens, if it has more than one page.
+function mark() {
+  subnav();
+  const p = PAGES[page], one = pagesOf(p.place).length < 2;
+  for (const g of document.querySelectorAll(".menu .pages")) g.hidden = g.dataset.of !== p.place || one;
+  for (const a of document.querySelectorAll(".menu .place")) {
+    const here = a.dataset.place === p.place;
+    a.classList.toggle("here", here);
+    if (here && (one || p.own)) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  for (const a of document.querySelectorAll("a[data-page]")) {
+    if (a.dataset.page === (p.menu || page)) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+}
+
+// On a narrow screen the pages of the place you are in are a row of buttons above the page.
+function subnav() {
+  const links = pagesOf(PAGES[page].place);
+  $("#subnav").hidden = links.length < 2;
+  $("#subnav").replaceChildren(...links.map((a) => { const c = a.cloneNode(true); c.removeAttribute("id"); return c; }));
+}
 
 function badge() {
-  const b = $("#heard-badge");
-  b.hidden = unseen === 0;
-  b.textContent = unseen > 99 ? "99+" : String(unseen);
+  for (const b of document.querySelectorAll(".heard-n")) {
+    b.hidden = unseen === 0;
+    b.textContent = unseen > 99 ? "99+" : String(unseen);
+  }
+}
+
+// A dot in the menu on a page that still needs something before the station can do its job.
+function needs() {
+  const s = lastStatus, wants = new Set();
+  if (s && s.callsign === "N0CALL") wants.add("station");
+  if (s && s.radio.state === "error") wants.add("radio");
+  for (const a of document.querySelectorAll("a[data-page]")) a.classList.toggle("needs", wants.has(a.dataset.page));
+  $("#t-settings").classList.toggle("needs", wants.size > 0);
 }
 
 // ---------- status ----------
 
+// ---------- the pairing window ----------
+
+// While a phone is asking to pair, the number it needs comes up over whatever page is open.
+const PAIR = { number: null, hidden: null };     // the number on show, and one put away with Hide
+
+function pairWindow(bl) {
+  const box = $("#pair");
+  if (bl.passkey) {
+    if (bl.passkey === PAIR.hidden) return;
+    PAIR.number = bl.passkey;
+    $("#pair-number").textContent = `${bl.passkey.slice(0, 3)} ${bl.passkey.slice(3)}`;
+    $("#pair-name").textContent = bl.name;
+    $("#pair-left i").style.width = `${Math.round(bl.passkey_left * 100)}%`;
+    $("#pair-close").textContent = "Hide";
+    box.classList.remove("done");
+    if (!box.open) box.showModal();
+  } else if (PAIR.number) {
+    // the number has gone: the phone has paired, or the attempt is over
+    PAIR.number = null;
+    if (typeof bl.paired_s_ago === "number" && bl.paired_s_ago < 15) {
+      $("#pair-close").textContent = "Close";
+      box.classList.add("done");
+    } else box.close();
+  }
+}
+
+$("#pair-close").addEventListener("click", () => $("#pair").close());
+$("#pair").addEventListener("close", () => {          // the button or Esc, while a number was up
+  if (PAIR.number) PAIR.hidden = PAIR.number;
+  PAIR.number = null;
+});
+
 function renderStatus(s) {
+  pairWindow(s.ble);
   lastStatus = s;
   if (typeof messagesStatus === "function") messagesStatus(s.messages);
   $("#callsign").textContent = s.callsign === "N0CALL" ? "LoRa APRS Pi" : s.callsign;
   $("#sim").hidden = !s.simulate;
-  $("#t-voice").hidden = !s.voice;                 // no sign of voice until it is chosen in Settings
-  if (!s.voice && !$("#tab-voice").hidden) show("status");
+  if ($("#t-voice").hidden === !!s.voice) {          // no sign of voice until it is chosen in Settings
+    $("#t-voice").hidden = !s.voice;
+    mark();
+  }
+  if (!s.voice && PAGES[page].place === "calls") show("status");
   const r = s.radio;
   const lamp = $("#lamp");
   const radioText = `${r.freq_mhz.toFixed(3)} MHz, SF${r.sf}, ${r.bw_khz} kHz, CR 4/${r.cr}`;
@@ -107,6 +244,7 @@ function renderStatus(s) {
 
   $("#s-radio").textContent = r.state === "error" ? r.error : radioText;
   $("#s-radio").className = r.state === "error" ? "bad" : "";
+  $("#s-noise-row").hidden = r.measures_noise === false;
   // What the receiver hears between packets. A MeshAdv E22 board on a quiet site reads about -100 dBm
   // (the hill station does); much higher means something near the antenna is drowning out weak stations.
   const nf = r.noise;
@@ -137,7 +275,7 @@ function renderStatus(s) {
     + (dg.waiting ? `, ${dg.waiting} waiting to go out` : "");
 
   const ig = s.igate;
-  const igText = { off: "iGate is off", "needs a callsign": "Set your callsign to start the iGate",
+  const igText = { off: "iGate is off", "needs a callsign": "Set your callsign to start the iGate", offline: "Not connected in simulate mode",
                    connecting: "Connecting…", error: `Can't reach the server: ${ig.error}` };
   if (ig.state === "connected") {
     $("#s-igate").textContent = ig.verified
@@ -149,7 +287,7 @@ function renderStatus(s) {
     $("#s-igate").className = ig.state === "error" ? "bad" : (ig.state === "off" || ig.state === "needs a callsign") ? "warn" : "";
   }
   const mq = s.mqtt;
-  const mqText = { off: "Off", "needs a callsign": "Set your callsign to start MQTT",
+  const mqText = { off: "Off", "needs a callsign": "Set your callsign to start MQTT", offline: "Not connected in simulate mode",
                    connecting: "Connecting…", error: `Can't reach the server: ${mq.error}` };
   $("#s-mqtt").textContent = mq.state === "connected"
     ? `Connected to ${mq.server}, ${mq.sent} messages sent` : (mqText[mq.state] || mq.state);
@@ -195,12 +333,15 @@ function renderStatus(s) {
   if (b.last) $("#s-beacon-last").textContent =
     `Last sent ${ago(b.last.time)}, ${b.last.bytes} bytes\n${b.last.text}`;
   $("#s-version").textContent = `LoRa APRS Pi ${s.version}, running ${inMinutes(s.uptime_s)}`;
+  if (typeof panelStatus === "function") panelStatus(s);
+  needs();
 }
 
 $("#beacon-now").addEventListener("click", async () => {
   const btn = $("#beacon-now");
   btn.disabled = true;
   try { await api("/api/beacon", {}); } catch (e) { alert(e.message); }
+  setTimeout(poll, 300);                                   // soon enough to catch the TX lamp lighting
   setTimeout(() => { btn.disabled = false; poll(); }, 1500);
 });
 
@@ -209,7 +350,7 @@ $("#beacon-now").addEventListener("click", async () => {
 // The GPS row: three steps, each done, not yet, or failed, so it's plain which one is missing.
 function renderGps(g) {
   const box = $("#s-gps");
-  if (!g) { box.textContent = "No GPS set up (Settings, GPS)"; return; }
+  if (!g) { box.textContent = "No GPS set up (Settings, Station)"; return; }
   const view = g.in_view ? `${g.in_view} satellites in view` : "no satellites in view yet";
   const at = () => `${g.lat.toFixed(5)}, ${g.lon.toFixed(5)}`
     + (g.alt_m !== null ? `, ${Math.round(g.alt_m * 3.28084)} ft` : "")
@@ -309,6 +450,52 @@ function setPath(obj, path, val) {
   o[keys.at(-1)] = val;
 }
 
+// ---------- the settings pages ----------
+
+function showSettingsPage(name, from) {
+  for (const e of document.querySelectorAll(".setpage")) e.classList.toggle("current", e.dataset.page === name);
+  $("#set-title").textContent = PAGES[name].title;
+  $("#set-lede").textContent = PAGES[name].lede;
+  // read the station's settings when coming in, but never over changes that are not saved yet
+  if ((!from || PAGES[from].section !== "settings") && !changed()) loadSettings().catch((e) => saveNote(e.message, "bad"));
+  if (name === "network") loadWifi();
+  if (name === "voice" && typeof voiceLabels === "function") voiceLabels();
+}
+
+// Every box and tick of the form as text, so changes can be counted whichever page they are on.
+let saved = null;                 // as the station has them
+function formValues() {
+  const out = {};
+  for (const input of $("#settings-form").querySelectorAll("[name]")) {
+    out[input.name] = input.type === "checkbox" ? String(input.checked) : input.value.trim();
+  }
+  channelRows().forEach((r, i) => { out[`radio.rx_channels.${i}`] = `${r.on.checked} ${r.mhz.value.trim()}`; });
+  return out;
+}
+
+function changed() {
+  if (!saved) return 0;
+  const now = formValues();
+  return Object.keys(now).filter((k) => k in saved && now[k] !== saved[k]).length;
+}
+
+// The bar that holds Save: there while something is not saved, and to say how a save went.
+function saveBar() {
+  const n = changed();
+  $("#dirty").textContent = n ? `${n} change${n === 1 ? "" : "s"} not saved` : "";
+  $("#undo-btn").hidden = $("#save-btn").hidden = !n;
+  $("#savebar").hidden = !n && !$("#save-msg").textContent;
+}
+
+let noteTimer = null;
+function saveNote(text, kind = "") {
+  clearTimeout(noteTimer);
+  $("#save-msg").className = kind ? `save-msg ${kind}` : "save-msg";
+  $("#save-msg").textContent = text;
+  saveBar();
+  if (text && !kind && !text.endsWith("…")) noteTimer = setTimeout(() => saveNote(""), 8000);
+}
+
 async function loadSettings() {
   const data = await api("/api/settings");
   options = data.options;
@@ -332,8 +519,6 @@ async function loadSettings() {
   fillForm($("#settings-form"), data.settings);
   buildChannels(data.settings.radio.rx_channels || []);
   showSymbol();
-  $("#sb-settings").hidden = !$("#sb-on").checked;
-  fillForm($("#w-hotspot"), data.settings);
   $("#pw-state").textContent = data.settings.web.password_set
     ? "A password is set. Enter a new one to change it." : "No password: anyone on this network can change settings.";
   $("#clear-pw").hidden = !data.settings.web.password_set;
@@ -348,6 +533,8 @@ async function loadSettings() {
   showPasscode(savedCallsign);
   showBoard();
   boardChanged();
+  saved = formValues();
+  saveBar();
 }
 
 // The saved board is one name ("radio.profile"). The page shows it as two: the board, and the radio
@@ -377,18 +564,19 @@ function listModules(p) {
 
 function boardPicked() {
   if (!options) return;
-  $("#save-msg").textContent = "";                     // it was about the board saved before
+  saveNote("");                                        // it was about the board saved before
   const pairs = pairsOf($("#board").value);
   // a newly picked HAT starts with the module it has been tried with, or else the first one
   $("#profiles").value = pairs.length ? (pairs.find(([, p]) => p.tried) || pairs[0])[0] : $("#board").value;
   listModules(options.profiles[$("#profiles").value]);
   clearError($("#profiles"));
+  if ($("#profiles").value === "custom") $("#custom-pins").open = true;    // its pins have to be typed in
   boardChanged();
 }
 
 function modulePicked() {
   if (!options) return;
-  $("#save-msg").textContent = "";
+  saveNote("");
   $("#profiles").value = pairsOf($("#board").value).find(([, p]) => p.module === $("#module").value)[0];
   clearError($("#profiles"));
   boardChanged();
@@ -415,8 +603,7 @@ function showBoardResult() {
   $("#board-hint").hidden = $("#board-hint").textContent === `${out.textContent}.`;      // never the same words twice
   if (radioSaved && (r.state === "error" || r.state === "ok")) {
     radioSaved = false;
-    $("#save-msg").className = r.state === "error" ? "save-msg bad" : "save-msg";
-    $("#save-msg").textContent = r.state === "error" ? `Saved, but: ${r.error}` : "Saved. The radio is working.";
+    saveNote(r.state === "error" ? `Saved, but: ${r.error}` : "Saved. The radio is working.", r.state === "error" ? "bad" : "");
   }
 }
 
@@ -441,7 +628,7 @@ function showSerialPorts(ports) {
   $("#gps-ports").replaceChildren(...ports.map((p) => {
     const b = el("button", "quiet", p);
     b.type = "button";
-    b.addEventListener("click", () => { box.value = p; box.focus(); });
+    b.addEventListener("click", () => { box.value = p; box.focus(); box.dispatchEvent(new Event("input", { bubbles: true })); });
     return b;
   }));
 }
@@ -480,7 +667,12 @@ function fillForm(form, settings) {
     if (input.name.startsWith("radio.rx_channels")) continue;     // built by buildChannels
     const v = getPath(settings, input.name);
     if (input.type === "checkbox") input.checked = !!v;
-    else input.value = v === null || v === undefined ? "" : v;
+    else {
+      // a voice value set by hand in the file is shown as it is, not as a blank that Save would refuse
+      if (input.tagName === "SELECT" && input.name.startsWith("voice.") && v !== undefined
+          && ![...input.options].some((o) => o.value === String(v))) input.add(new Option(String(v), String(v)));
+      input.value = v === null || v === undefined ? "" : v;
+    }
     clearError(input);
   }
 }
@@ -491,7 +683,7 @@ function readForm(form) {
     out.radio = { rx_channels: channelRows().map((r) => ({ mhz: r.mhz.value.trim(), on: r.on.checked })) };
   }
   for (const input of form.querySelectorAll("[name]")) {
-    if (input.closest("[hidden]") && input.name.startsWith("radio.custom")) continue;
+    if (input.name.startsWith("radio.custom") && $("#custom-pins").hidden) continue;   // only for a board of your own
     if (input.name.startsWith("radio.rx_channels")) continue;     // read above, as rows
     setPath(out, input.name, input.type === "checkbox" ? input.checked : input.value.trim());
   }
@@ -504,6 +696,14 @@ function clearError(input) {
   if (next) next.remove();
 }
 
+// Opens whatever page and fold a box is on, then puts the cursor in it.
+function reveal(input) {
+  const part = input.closest(".setpage");
+  if (part && page !== part.dataset.page) show(part.dataset.page);
+  for (let d = input.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+  input.focus();
+}
+
 function showErrors(form, errors) {
   let first = null;
   for (const [name, msg] of Object.entries(errors)) {
@@ -513,8 +713,14 @@ function showErrors(form, errors) {
     input.parentElement.append(el("span", "err", msg));
     first = first || input;
   }
-  if (first) first.focus();
+  if (first) reveal(first);
   return first;
+}
+
+// The names of the pages that have a marked box.
+function markedPages(form) {
+  const parts = [...form.querySelectorAll("[aria-invalid]")].map((i) => i.closest(".setpage"));
+  return [...new Set(parts.filter(Boolean).map((p) => PAGES[p.dataset.page].title))];
 }
 
 // The passcode worked out from the saved callsign is shown as a plain line, not as a greyed
@@ -656,10 +862,9 @@ $("#module").addEventListener("change", modulePicked);
 $("[name='radio.power_dbm']").addEventListener("input", boardChanged);
 $("#custom-pins").addEventListener("input", boardChanged);
 
-async function save(form, changes, msgEl) {
+async function save(form, changes) {
   for (const i of form.querySelectorAll("[aria-invalid]")) clearError(i);
-  msgEl.className = "save-msg";
-  msgEl.textContent = "Saving…";
+  saveNote("Saving…");
   try {
     const res = await api("/api/settings", changes);
     if (res.errors && Object.keys(res.errors).length) {
@@ -667,49 +872,59 @@ async function save(form, changes, msgEl) {
       // a setting with no box on this form can't be marked, so its message is shown here
       const unmarked = Object.entries(res.errors)
         .filter(([name]) => !form.querySelector(`[name="${name}"]`)).map(([, msg]) => msg);
-      msgEl.className = "save-msg bad";
-      msgEl.textContent = unmarked.length < Object.keys(res.errors).length
-        ? ["Some settings need fixing; see the marked fields.", ...unmarked].join(" ")
-        : ["Not saved.", ...unmarked].join(" ");
+      const pages = markedPages(form);
+      saveNote([pages.length ? `Not saved. Fix what is marked under ${pages.join(" and ")}.` : "Not saved.", ...unmarked].join(" "), "bad");
       return false;
     }
-    msgEl.textContent = "Saved. The radio picks up changes right away.";
+    saveNote("Saved. The radio picks up changes right away.");
     return true;
   } catch (e) {
-    msgEl.className = "save-msg bad";
-    msgEl.textContent = e.message;
+    saveNote(e.message, "bad");
     return false;
   }
 }
 
 $("#symbols").addEventListener("change", showSymbol);
-$("#sb-on").addEventListener("change", () => { $("#sb-settings").hidden = !$("#sb-on").checked; });
+
+// Any box or tick changed: recount, and drop a note that is now out of date.
+function edited() {
+  if (!$("#save-msg").classList.contains("bad")) saveNote("");
+  saveBar();
+}
+$("#settings-form").addEventListener("input", edited);
+$("#settings-form").addEventListener("change", edited);
+$("#undo-btn").addEventListener("click", () => {
+  saved = null;
+  saveNote("");
+  loadSettings().catch((e) => saveNote(e.message, "bad"));
+});
 
 $("#settings-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const changes = readForm($("#settings-form"));
   const newPw = changes.web.password;
-  if (await save($("#settings-form"), changes, $("#save-msg"))) {
+  if (await save($("#settings-form"), changes)) {
     if (newPw) password = newPw;
     $("[name='web.password']").value = "";
+    saved = formValues();
+    saveBar();
     loadSettings();
     const st = await api("/api/status").catch(() => null);
     if (st && st.radio.state === "starting") {         // the radio settings changed: say how it went
       radioSaved = true;
-      $("#save-msg").textContent = "Saved. Trying the radio…";
+      saveNote("Saved. Trying the radio…");
     }
     if (st) renderStatus(st);
   }
 });
 
 $("#clear-pw").addEventListener("click", async () => {
-  if (await save($("#settings-form"), { web: { clear_password: true } }, $("#save-msg"))) loadSettings();
+  if (await save($("#settings-form"), { web: { clear_password: true } })) loadSettings();
 });
 
 // ---------- WiFi ----------
 
 async function loadWifi() {
-  if (!options) await loadSettings().catch(() => {});
   try {
     const w = await api("/api/wifi");
     renderWifi(w);
@@ -781,12 +996,6 @@ $("#w-join").addEventListener("submit", async (ev) => {
   } catch (e) { alert(e.message); }
 });
 
-$("#w-hotspot").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const changes = readForm($("#w-hotspot"));
-  if (await save($("#w-hotspot"), changes, $("#w-msg"))) $("[name='wifi.hotspot_password']").value = "";
-});
-
 $("#w-hotspot-now").addEventListener("click", async () => {
   if (!confirm("Switch the Pi to its own hotspot? It will leave the current WiFi network.")) return;
   try { $("#w-msg").textContent = (await api("/api/wifi/hotspot", {})).message; }
@@ -806,7 +1015,6 @@ async function poll() {
   }
 }
 
-const start = location.hash.slice(1).split("/")[0];
-show(tabs.includes(start) ? start : "status");
+show(pageFor(location.hash));
 poll();
 setInterval(poll, 2000);

@@ -6,7 +6,7 @@ The Pi's Bluetooth is run by BlueZ; this module talks to it over D-Bus (python3-
   * an advertisement, so the phone can find "LoRa APRS Pi XXXX";
   * a pairing agent that can only DISPLAY a passkey: the phone asks the user to type it. The write characteristic needs an
     authenticated (passkey) link, which BlueZ enforces, so a phone that has not paired with the passkey cannot send anything.
-The passkey is shown on the station's web page (and written to the journal) while a phone is pairing.
+While a phone is pairing the passkey comes up in a window on the station's web page (and is written to the journal).
 
 BlueZ needs the Pi's onboard Bluetooth (Raspberry Pi 3, 4, 5, Zero W/2 W) or a USB Bluetooth 4.0+ adapter.
 Nothing here runs unless the setting is on; without the D-Bus libraries it reports why and the station carries on.
@@ -66,6 +66,7 @@ class BleTnc:
         self._subscribed = False
         self._mtu = 23
         self._passkey = None            # (passkey, time shown)
+        self._paired_at = None          # when a phone last finished pairing
         self._thread = None
         self._loop = None
         self._stopped = threading.Event()
@@ -74,6 +75,7 @@ class BleTnc:
         self._app = None
         self._unpaired = False
         self._objects = None               # asks BlueZ for its object list, set up in the Bluetooth thread
+        self._pairing_device = None        # BlueZ's name for the phone the passkey is being shown for
 
     # ---- called from the station ----
 
@@ -97,6 +99,7 @@ class BleTnc:
         self._loop = None
         self.state, self._subscribed = "off", False
         self._unpaired, self._objects = False, None
+        self._passkey = self._paired_at = None
         self._connected.clear()
 
     def forward(self, tnc2):
@@ -141,12 +144,17 @@ class BleTnc:
             return None
 
     def status(self):
-        passkey = None
-        if self._passkey and time.monotonic() - self._passkey[1] < PASSKEY_SHOWN_S:
-            passkey = "%06d" % self._passkey[0]
+        passkey, left = None, 0
+        if self._passkey:
+            remaining = PASSKEY_SHOWN_S - (time.monotonic() - self._passkey[1])
+            if remaining > 0:
+                passkey, left = "%06d" % self._passkey[0], round(remaining / PASSKEY_SHOWN_S, 2)
+        paired = None if self._paired_at is None else int(time.monotonic() - self._paired_at)
         return {"state": self.state, "error": self.error, "name": self.name, "phones": len(self._connected),
-                "listening": self._subscribed, "unpaired": self._unpaired, "passkey": passkey, "to_phone": self.counts["to_phone"],
-                "from_phone": self.counts["from_phone"]}
+                "listening": self._subscribed, "unpaired": self._unpaired, "to_phone": self.counts["to_phone"],
+                "from_phone": self.counts["from_phone"],
+                # for the page's pairing window: the number, how much of its time is left, and a pairing just done
+                "passkey": passkey, "passkey_left": left, "paired_s_ago": paired}
 
     # ---- the Bluetooth thread ----
 
@@ -207,11 +215,11 @@ class BleTnc:
             def DisplayPasskey(self, device, passkey, entered):
                 if entered == 0 or tnc._passkey is None or tnc._passkey[0] != int(passkey):
                     log.info("pairing: type the passkey %06d on the phone", int(passkey))
-                tnc._passkey = (int(passkey), time.monotonic())
+                tnc._passkey, tnc._pairing_device = (int(passkey), time.monotonic()), str(device)
 
             @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
             def DisplayPinCode(self, device, pincode):
-                tnc._passkey = (int(pincode) if str(pincode).isdigit() else 0, time.monotonic())
+                tnc._passkey, tnc._pairing_device = (int(pincode) if str(pincode).isdigit() else 0, time.monotonic()), str(device)
 
             @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
             def RequestConfirmation(self, device, passkey):
@@ -253,6 +261,7 @@ class BleTnc:
             @dbus.service.method("org.bluez.GattCharacteristic1", in_signature="aya{sv}", out_signature="")
             def WriteValue(self, value, options):
                 tnc._note_mtu(options)
+                tnc._note_write(str(options["device"]) if "device" in options else None)
                 tnc._written(bytes(bytearray(value)))
 
             @dbus.service.method("org.bluez.GattCharacteristic1", in_signature="", out_signature="")
@@ -331,11 +340,10 @@ class BleTnc:
                     log.info("phone disconnected")
                 self._update_state()
             if changed.get("Paired"):
-                self._passkey = None
-                log.info("phone paired")
+                self._note_paired()
 
-        bus.add_signal_receiver(on_props, dbus_interface="org.freedesktop.DBus.Properties", signal_name="PropertiesChanged",
-                                path_keyword="path")
+        watch = bus.add_signal_receiver(on_props, dbus_interface="org.freedesktop.DBus.Properties", signal_name="PropertiesChanged",
+                                        path_keyword="path")
 
         am = dbus.Interface(bus.get_object(BLUEZ, "/org/bluez"), "org.bluez.AgentManager1")
         am.RegisterAgent("/org/loraaprs/agent", "DisplayOnly")
@@ -367,7 +375,8 @@ class BleTnc:
             if failures:
                 raise RuntimeError(failures[0])
         finally:
-            for fn in (lambda: le.UnregisterAdvertisement(adv.path), lambda: gatt.UnregisterApplication("/org/loraaprs"),
+            # the bus connection outlives this run: a receiver left on it would go on hearing signals after a restart
+            for fn in (watch.remove, lambda: le.UnregisterAdvertisement(adv.path), lambda: gatt.UnregisterApplication("/org/loraaprs"),
                        lambda: am.UnregisterAgent("/org/loraaprs/agent")):
                 try:
                     fn()
@@ -380,6 +389,16 @@ class BleTnc:
                     pass
 
     # ---- helpers that run in the Bluetooth thread ----
+
+    def _note_paired(self):
+        self._passkey, self._paired_at = None, time.monotonic()
+        log.info("phone paired")
+
+    def _note_write(self, device):
+        """A write needs the passkey-paired link, so one from the phone being paired means the pairing went through. It is the
+        only sign for a phone BlueZ still remembers: its "Paired" does not change."""
+        if self._passkey is not None and (device is None or self._pairing_device in (None, device)):
+            self._note_paired()
 
     def _tick(self):
         if self._stopped.is_set() and self._loop:

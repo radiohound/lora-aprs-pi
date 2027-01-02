@@ -3,3 +3,8 @@ __pycache__/
 dev-config.json
 concentrator/sx1302_hal/
 concentrator/lora_conc
+# what make run writes beside dev-config.json: heard stations and messages, not for the repository
+stations.json
+messages.json
+recordings/
+maps/

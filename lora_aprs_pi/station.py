@@ -10,7 +10,9 @@ import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, messages, mqtt, neural, parrot, phonelink, smartbeacon, talk, voice, voicecall
+from . import aprs, ax25kiss, ble_tnc, config, digi, frames, hardware, igate, mapfeed, maps, messages, mqtt, neural, parrot, phonelink, power
+from . import smartbeacon, stationlog, talk, voice, voicecall
+from . import channel as channellog
 from . import callctl
 from .sx126x import airtime_s
 from .gps import Gps
@@ -40,6 +42,11 @@ DUTY_AIRTIMES = 8              # never two of our beacons closer than this many 
 FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15
 STATUS_AFTER_BEACON_S = 15     # the first status message follows the first beacon by this much
+ASK_ANSWER_S = 180               # an answer to our ?APRSSR this soon after it is kept out of Messages
+ASK_AGAIN_S = 60                 # the same station is not asked again sooner than this
+MAP_PERIODS = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
+ASK_GAP_S = 15                   # between two questions, so that the first answer is not talked over
+LAMP_S = 3                       # the front panel's TX and RX lamps stay lit this long (the page asks every 2 s)
 APRSIS_SOON_S = 20             # after a login or "Send beacon now": the position on APRS-IS this soon
 LISTEN_S = 3.0                # the talk screen counts as open this long after it last said so
 
@@ -53,6 +60,7 @@ class Station:
     def __init__(self, cfg_path, simulate=False):
         self.cfg_path = cfg_path
         self.simulate = simulate
+        self.offline = False                 # True: no APRS-IS or map, whatever is ticked (a pretend radio run by hand)
         self.cfg = config.load(cfg_path)
         self.lock = threading.RLock()
         self.heard = collections.deque(maxlen=200)
@@ -86,6 +94,16 @@ class Station:
         self.digi_jobs = []                  # repeats waiting for their moment
         state_dir = os.path.dirname(os.path.abspath(cfg_path))
         self.messenger = messages.Messenger(os.path.join(state_dir, "messages.json"), self._my_call, self._heard_info)
+        self.stationlog = stationlog.StationLog(os.path.join(state_dir, "stations.json"), self._my_call,
+                                                radio_fn=lambda: self.cfg["radio"])
+        self.channel = channellog.ChannelLog(os.path.join(state_dir, "channel.json"))
+        self._listened_from = None           # since when the radio has been listening, for the channel's figures
+        self.mapfeed = mapfeed.MapFeed(fetch=self._map_data)          # the last day; also "Who it hears", "Way there"
+        self.mapfeeds = {"1h": mapfeed.MapFeed(fetch=lambda: self._map_data("1h")), "24h": self.mapfeed,
+                         "7d": mapfeed.MapFeed(fetch=lambda: self._map_data("7d"))}
+        self.maps = maps.Maps(os.path.join(state_dir, "maps"))         # the map files kept on this Pi
+        self.ask_queue = collections.deque(maxlen=4)   # stations the page asked "how do you hear me?"
+        self.asked_at = None                 # when the last of them was asked
         self.calls = callctl.CallControl(self)
         self.calls.choose = self.speech_mode
         self.recordings = parrot.Store(os.path.join(state_dir, "recordings"))
@@ -103,12 +121,15 @@ class Station:
         self.voice = None                    # plays LoRa Voice when config voice.play is set
         self.talker = None                   # the transmission the talk button is holding open
         self._talk_number = 0
+        self.on_air = False                  # a transmission is going out now
+        self.tx_at = self.rx_at = None       # when the last one ended, and when something last came in (the lamps)
         self.ble = None                      # Bluetooth LE TNC for a phone app, when ticked
         self.phone_voice = phonelink.PhoneVoice()
         self.ble_limit = ax25kiss.SendLimiter()
         self.ble_refused = 0
         self.ble_sent = 0
         self.ble_last_refusal = None
+        self.ble_refused_at = None
         self._ble_pending = None             # a packet from the phone waiting for the send limit: [text]
 
         self.on_wifi_settings = None       # set by the program to apply hotspot changes
@@ -144,7 +165,10 @@ class Station:
         if self.voice:
             self.voice.stop()
         self._close_radio()
+        self.maps.cancel()
         self.messenger.flush(force=True)
+        self.stationlog.flush(force=True)
+        self.channel.flush(force=True)
 
     def stopping(self):
         return self._stop.is_set()
@@ -175,7 +199,7 @@ class Station:
             ig, call = dict(self.cfg["igate"]), self.cfg["station"]["callsign"]
         self.aprsis = None
         self._announced_logins = 0
-        if ig["enabled"] and call != "N0CALL":
+        if ig["enabled"] and call != "N0CALL" and not self.offline:
             code = ig["passcode"] if ig["passcode"] != "" else igate.passcode(call)
             self.aprsis = igate.AprsIs(ig["server"], ig["port"], call, code)
             # announce the station on APRS-IS soon after (re)connecting, e.g. after a callsign change
@@ -191,11 +215,15 @@ class Station:
         self.mqtt, self.events = None, None
         if old:                                  # closed first: the new one has the same client id
             old.stop(wait_s=2)
-        if mq["enabled"] and call != "N0CALL":
+        if mq["enabled"] and call != "N0CALL" and not self.offline:
             self.events = mqtt.Events(call, rd)
             # the broker lets a station write only under its client id, so the client id is the callsign
             self.mqtt = mqtt.Mqtt(mq["server"], mq["port"], call, mq["username"], mq["password"], mq["topic"])
             self.status_due = time.monotonic() + 10
+
+    @staticmethod
+    def _ble_wanted(cfg):
+        return cfg["ble"]["enabled"] and cfg["station"]["callsign"] != "N0CALL"
 
     def _start_ble(self):
         old = self.ble
@@ -206,7 +234,7 @@ class Station:
         self.phone_voice.stop()
         if old:
             old.stop()
-        if bl["enabled"] and call != "N0CALL":
+        if self._ble_wanted({"ble": bl, "station": {"callsign": call}}):
             self.ble = ble_tnc.BleTnc(ble_tnc.adapter_name(self._ble_suffix()))
             self.ble.start()
 
@@ -310,6 +338,7 @@ class Station:
             if why:
                 self.ble_refused += 1
                 self.ble_last_refusal = ax25kiss.REFUSALS[why]
+                self.ble_refused_at = time.monotonic()
                 log.info("phone packet refused (%s): %s", self.ble_last_refusal, _shown(text.decode("latin-1")))
                 return
             pending = self._ble_pending = [text]
@@ -354,6 +383,81 @@ class Station:
             self.status_due = now + mqtt.STATUS_EVERY_S
             self._feed("status", events.status())
 
+    def _watch_transmit(self, radio):
+        """Every transmission goes through radio.transmit: note when, for the front panel's TX lamp, and for how long, for
+        the channel's figures."""
+        send = radio.transmit
+
+        def transmit(payload, chip_dbm=None, sf=None, freq_mhz=None):
+            extra = {k: v for k, v in (("sf", sf), ("freq_mhz", freq_mhz)) if v is not None}
+            self.on_air = True
+            try:
+                seconds = send(payload, chip_dbm, **extra)
+            finally:
+                self.on_air, self.tx_at = False, time.monotonic()
+            self._count_sent(radio, seconds, sf, freq_mhz)
+            return seconds
+        radio.transmit = transmit
+
+    def _on_our_channel(self, mhz):
+        return abs(mhz - self.cfg["radio"]["freq_mhz"]) < 0.01
+
+    def _count_sent(self, radio, seconds, sf, freq_mhz):
+        try:
+            if getattr(radio, "parked", None):           # a one-channel radio, away on a voice channel
+                return
+            freq = freq_mhz or self.cfg["radio"]["freq_mhz"]
+            self.channel.packet(seconds, int(sf or self.cfg["radio"]["sf"]), None if self._on_our_channel(freq) else freq, who="")
+        except Exception:                        # a figure on a page must never stop a transmission being handled
+            log.exception("could not count a transmission")
+
+    def _count_heard(self, data, heard, rssi, snr, who=None, kind=None):
+        """The air time of a packet that came in, damaged ones included. who: the station that transmitted it."""
+        if not data or getattr(self.radio, "parked", None):      # parked: away on a voice channel, see _channel_tick
+            return
+        try:
+            rd = self.cfg["radio"]
+            freq = heard["freq_mhz"] if heard else rd["freq_mhz"]
+            sf = int(heard["sf"] if heard else rd["sf"])
+            bw = float(heard["bw_khz"] if heard else rd["bw_khz"])
+            seconds = airtime_s(len(data), sf, bw, int(heard["cr"] if heard and heard.get("cr") else rd["cr"]),
+                                max(config.PREAMBLE, 12) if sf < 7 else config.PREAMBLE)
+            margin7 = power.margin_db(rssi, snr, 7, bw) if who else None
+            self.channel.packet(seconds, sf, None if self._on_our_channel(freq) else freq, who, kind, margin7)
+        except Exception:
+            log.exception("could not count a received packet")
+
+    def _channel_tick(self):
+        """Once a second: that much more time the radio was listening (the channel's figures are shares of it). A one-channel
+        radio parked on a voice channel is not listening to ours."""
+        now = time.monotonic()
+        if self.radio is None or self.radio_state != "ok" or getattr(self.radio, "parked", None):
+            self._listened_from = None
+        elif self._listened_from is None:
+            self._listened_from = now
+        elif now - self._listened_from >= 1:
+            self.channel.listened(min(now - self._listened_from, 10.0))      # more would be a machine that slept
+            self._listened_from = now
+            self.channel.flush()
+
+    def channel_view(self, period):
+        with self.lock:
+            cfg = copy.deepcopy(self.cfg)
+        prof, settings = config.radio_settings(cfg)
+        concentrator = hardware.is_concentrator(prof)
+        out = self.channel.view(period, int(settings["sf"]), concentrator and float(settings["bw_khz"]) == 125,
+                                settings["rx_extra_mhz"] if concentrator else [])
+        beacon = cfg["beacon"]
+        what = ("what this station sends" if not beacon["enabled"] else
+                "beacons as you move" if beacon["smart_beaconing"] else f"a beacon every {beacon['interval_min']} min")
+        out["you"]["what"] = what + (", and repeating" if cfg["digi"]["mode"] != "off" else "")
+        out["freq_mhz"] = settings["freq_mhz"]
+        return out
+
+    @staticmethod
+    def _lit(at):
+        return at is not None and time.monotonic() - at < LAMP_S
+
     def _open_radio(self):
         with self.lock:
             prof, settings = config.radio_settings(self.cfg)
@@ -369,6 +473,7 @@ class Station:
         else:
             from .sx126x import SX126x
             radio = SX126x(prof)
+        self._watch_transmit(radio)
         call = self.calls.params()
         if call:
             config.listen_also(settings, call.mhz)
@@ -397,6 +502,12 @@ class Station:
     def chip_dbm(self):
         with self.lock:
             return config.radio_settings(self.cfg)[1]["chip_dbm"]
+
+    def voice_antenna_dbm(self):
+        """What speech goes out at, for the reports a call brings back."""
+        with self.lock:
+            wanted, prof = self.cfg["voice"]["power_dbm"], config.radio_settings(self.cfg)[0]
+        return hardware.antenna_power(min(wanted, self.chip_dbm()), prof)
 
     def voice_channel_changed(self):
         """A call began or ended: restart the radio if it has to listen somewhere else."""
@@ -511,15 +622,10 @@ class Station:
     def voice_status(self):
         with self.lock:
             vc = dict(self.cfg["voice"])
-            here = self._our_position()
-            stations, seen = [], {self.cfg["station"]["callsign"]}
-            for e in self.heard:                    # newest first
-                who = (e.get("source") or "").upper()
-                if e.get("dir") == "rx" and who not in seen and callctl.voice_call_sign(who):
-                    seen.add(who)
-                    stations.append({"call": who, "time": e["time"], "rssi": e.get("rssi"), "distance_km": e.get("distance_km")})
-                    if len(stations) == 6:
-                        break
+            mine = self.cfg["station"]["callsign"]
+        here, radio = self._station_context()
+        # who can be called: heard here without a relay, as a call has to be
+        stations = [s for s in self.stationlog.heard_direct(here, radio) if s["call"] != mine and callctl.voice_call_sign(s["call"])][:6]
         del vc["device"]
         with self.lock:
             prof = config.radio_settings(self.cfg)[0]
@@ -611,7 +717,11 @@ class Station:
                         self._status()
                     self._run_digi_jobs()
                     self._heard_tick()
+                if not quiet:
+                    self._ask_tick()
                 self._messages_tick()
+                self.stationlog.flush()
+                self._channel_tick()
                 if not self.phone_voice.on:
                     self._ble_tick()
                 conn = self.aprsis
@@ -688,12 +798,15 @@ class Station:
     def _received(self, raw, rssi, snr, freq_offset=None, heard=None):
         """heard: what a multi-SF receiver (the SX1302) reports about how the packet came in -
         its SF, bandwidth, coding rate and channel - when that can differ from the settings."""
+        self.rx_at = time.monotonic()
+        on_air = raw if raw is not None else (heard.get("damaged") if heard else getattr(self.radio, "damaged", None))
         speech = raw
         if raw is None:                             # a damaged 2400 EC packet can be repaired
             speech = heard.get("damaged") if heard else getattr(self.radio, "damaged", None)
         if self.phone_voice.on and speech and not speech.startswith(b"<\xff"):
             on = heard["freq_mhz"] if heard else (getattr(self.radio, "parked", None) or [self.cfg["radio"]["freq_mhz"]])[0]
             if abs(on - self.cfg["voice"]["freq_mhz"]) < 0.02:
+                self._count_heard(on_air, heard, rssi, snr, kind="voice")
                 if self.ble:
                     self.ble.reply(phonelink.heard(speech, rssi, snr, raw is None))
                 return                              # the phone plays it
@@ -706,6 +819,11 @@ class Station:
                 on = parked[0]
             if abs(on - freq) < 0.02 and self.voice.packet(speech, raw is not None):
                 self.calls.voice_rx(speech, rssi, snr, raw is not None)
+                who = getattr(self.voice, "who", None)      # the call sign in the transmission, once it has said
+                if raw is not None and who:
+                    sf = heard["sf"] if heard else parked[1] if parked else self.cfg["voice"]["sf"]
+                    self.stationlog.voice(who, rssi, snr, sf)
+                self._count_heard(on_air, heard, rssi, snr, who=(who or "").upper() or None, kind="voice")
                 return                              # speech, not APRS: not listed, gated or repeated
         if raw is None:
             parked = getattr(self.radio, "parked", None)
@@ -713,6 +831,8 @@ class Station:
             if call and (parked or (heard and abs(heard["freq_mhz"] - call.mhz) < 0.02)):
                 self.calls.broken(rssi, snr)
         entry = {"dir": "rx", "rssi": rssi, "snr": snr}
+        if freq_offset is not None:
+            entry["freq_err_hz"] = freq_offset
         if heard:
             entry.update(sf=heard["sf"], bw_khz=heard["bw_khz"], freq_mhz=round(heard["freq_mhz"], 4))
             channel = config.channel_number(self.cfg["radio"], heard["freq_mhz"])
@@ -730,11 +850,13 @@ class Station:
                     entry.update(pkt)
                     self._add_distance(entry)
                     self._own_repeat(entry)
-                    self.messenger.on_rx(pkt, rssi, snr)
+                    if not self._note_station(entry):
+                        self.messenger.on_rx(pkt, rssi, snr)
                 self._to_phone(got["text"])
                 self._gate(entry, got["text"])
                 self._cancel_overheard(entry, got["text"])
                 self._maybe_repeat(entry, got["text"], heard)
+        self._count_heard(on_air, heard, rssi, snr, *stationlog.transmitter(entry))
         with self.lock:
             self.counts["rx_ok" if entry.get("text") else "rx_dropped"] += 1
             if raw is None:
@@ -758,6 +880,40 @@ class Station:
         if self._hb:
             self._hb["heard"] = True
         entry["repeated_by"] = used[-1] if used else None
+
+    def _note_station(self, entry):
+        """Keep what this packet shows for the Stations pages. True when it answers our own ?APRSSR button.
+        A fault here must never stop the packet being gated or repeated."""
+        try:
+            self.stationlog.packet(entry)
+            return self._note_reply(entry)
+        except Exception:
+            log.exception("could not keep the station record")
+            return False
+
+    def _note_reply(self, entry):
+        """A message to us that shows a station heard us: an ack, or an answer to ?APRSSR.
+        True when it answers our own button, and so should not turn up under Messages."""
+        got = messages.parse_info(entry.get("info") or "") if entry.get("type") == "message" else None
+        if not got or got["addressee"] != self.cfg["station"]["callsign"]:
+            return False
+        source = entry["source"]
+        if got["kind"] in ("ack", "rej") or got["aa"]:
+            self.stationlog.acked(source, not stationlog.used_hops(entry.get("path")), got["kind"] != "message")
+        signal = stationlog.signal_answer(got["text"]) if got["kind"] == "message" else None
+        if not signal:
+            return False
+        ours = self.stationlog.asked_recently(source, ASK_ANSWER_S)
+        with self.lock:
+            rd = self.cfg["radio"]
+        self.stationlog.report(source, signal[0], signal[1], entry.get("sf") or rd["sf"], entry.get("bw_khz") or rd["bw_khz"],
+                               "answer", self._antenna_dbm(), freq_err_hz=stationlog.answer_offset_hz(got["text"]))
+        return ours and got["number"] is None
+
+    def _antenna_dbm(self):
+        with self.lock:
+            prof, rs = config.radio_settings(self.cfg)
+        return hardware.antenna_power(rs["chip_dbm"], prof)
 
     def _gate(self, entry, tnc2):
         """Pass a received packet to APRS-IS when the iGate is on, and note why if not.
@@ -1057,7 +1213,7 @@ class Station:
             self.beacon_due = time.time() + (gap if smart else interval)
         bc, call = cfg["beacon"], cfg["station"]["callsign"]
         if not (bc["enabled"] or manual):
-            self.beacon_note = "Beacon is turned off"
+            self.beacon_note = None           # off on purpose, which the page already says: nothing to report
             return
         if call == "N0CALL":
             self.beacon_note = "Set your callsign before transmitting"
@@ -1094,6 +1250,8 @@ class Station:
                             "airtime_ms": round(on_air * 1000), "text": tnc2.decode()}
         self.beacon_note = None
         self._to_phone(tnc2)
+        self.stationlog.beacon_sent(tnc2.decode().partition(":")[2], self._antenna_dbm(),
+                                    position=(pos[0], pos[1]))
         self.smart.sent(time.time(), course)
         if retry:
             self.smart.reason = "retry (not heard)"
@@ -1145,6 +1303,35 @@ class Station:
         if item["kind"] == "ack":
             self.calls.ack_sent(item["to"])
         log.info("TX %s, %d bytes, %d ms: %s", item["kind"], len(frame), on_air * 1000, tnc2.decode())
+
+    def _ask_tick(self):
+        """Send a "how do you hear me?" the page asked for: one packet, straight to that station (no digipeater
+        path), as plain APRS, which is all Ricardo's iGates read. No retries."""
+        if not self.ask_queue or self.radio is None:
+            return
+        if self.asked_at is not None and time.monotonic() - self.asked_at < ASK_GAP_S:
+            return
+        to = self.ask_queue.popleft()
+        with self.lock:
+            call = self.cfg["station"]["callsign"]
+        if call == "N0CALL":
+            return
+        tnc2 = aprs.build(call, "", messages.build_info(to, "?APRSSR"))
+        frame = frames.encode(tnc2)
+        extra = self._radio_for(to)
+        if "freq_mhz" not in extra and not self._channel_free():
+            log.info("question not sent: channel busy for %d s", CAD_MAX_WAIT_S)
+            return
+        on_air = self.radio.transmit(frame, **extra)
+        self.asked_at = time.monotonic()
+        self.stationlog.asked(to)
+        if self.events:
+            self._feed("tx", self.events.tx(frame, **extra))
+        with self.lock:
+            self.counts["tx"] += 1
+        self._remember({"dir": "tx", "format": "standard", "bytes": len(frame), "text": tnc2.decode(), "error": None,
+                        "source": call, "airtime_ms": round(on_air * 1000), "type": "message", "comment": "?APRSSR", "addressee": to})
+        log.info("TX question to %s, %d ms", to, on_air * 1000)
 
     def _radio_for(self, call):
         """On a multi-SF receiver we send to a station on the SF (and channel) it was last heard on, as a
@@ -1273,7 +1460,8 @@ class Station:
             self._start_mqtt()
         elif new["radio"] != old["radio"] and self.events:
             self.events.radio = dict(new["radio"])      # the same connection, with the new radio details
-        if new["ble"] != old["ble"] or new["station"]["callsign"] != old["station"]["callsign"]:
+        # only when Bluetooth comes on or goes off: a restart strands a connected phone, and "what the phone may send" needs none
+        if self._ble_wanted(new) != self._ble_wanted(old):
             self._start_ble()
         if new["wifi"] != old["wifi"] and self.on_wifi_settings:
             # in the background: restarting the hotspot would otherwise cut off this reply
@@ -1281,6 +1469,119 @@ class Station:
         return {}
 
     # ---- for the web page ----
+
+    def _station_context(self):
+        with self.lock:
+            rd = self.cfg["radio"]
+            radio = {"sf": rd["sf"], "bw_khz": rd["bw_khz"], "cr": rd["cr"]}
+            here = self._our_position()
+        return here, radio
+
+    def stations_view(self, period):
+        now = time.time()
+        if period == "today":
+            t = time.localtime(now)
+            since = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+        else:
+            period = "all" if period == "all" else "hour"
+            since = 0 if period == "all" else now - 3600
+        here, radio = self._station_context()
+        return {"now": now, "period": period, "stations": self.stationlog.view(since, here, radio)}
+
+    def station_view(self, call):
+        here, radio = self._station_context()
+        return self.stationlog.detail(call, here, radio)
+
+    def station_numbers(self, call):
+        with self.lock:
+            prof = config.radio_settings(self.cfg)[0]
+        return self.stationlog.numbers(call, self._station_context()[1], hardware.antenna_power(hardware.CHIP_MIN_DBM, prof))
+
+    def station_hears(self, call):
+        return self.stationlog.who_it_hears(call, self._station_context()[1], self.mapfeed.links())
+
+    def station_way(self, call):
+        here, radio = self._station_context()
+        return self.stationlog.way(call, here, radio, self.mapfeed.links())
+
+    def compare_view(self):
+        out = self.stationlog.compare()
+        out["askable"] = [c for c in out["askable"]
+                          if c not in self.ask_queue and not self.stationlog.asked_recently(c, ASK_AGAIN_S)]
+        return out
+
+    def ask_all(self):
+        """Ask every station that can answer, as many as the queue holds. (how many, why none)"""
+        asked, why = 0, None
+        for call in self.compare_view()["askable"][:self.ask_queue.maxlen - len(self.ask_queue)]:
+            why = self.ask_signal(call)
+            if why is None:
+                asked += 1
+        return asked, None if asked else why or "No station can be asked just now."
+
+    def _map_data(self, period="24h"):
+        """The public map's data file, for the Map pages, "Who it hears" and "Way there": a made-up one with the
+        pretend radio, and nothing when this station keeps off the internet."""
+        if self.simulate:
+            from .sim_radio import pretend_map
+            return pretend_map()
+        return None if self.offline else mapfeed.download(period)
+
+    # ---- the Map pages ----
+
+    def map_view(self, period, with_links):
+        period = period if period in MAP_PERIODS else "24h"
+        now = time.time()
+        here, radio = self._station_context()
+        feed = self.mapfeeds[period].read() if with_links else None
+        out = self.stationlog.map_view(now - MAP_PERIODS[period], here, radio, feed, with_links, now)
+        out.update(period=period, feed="off" if not with_links else "offline" if feed is None else "ok")
+        return out
+
+    def coverage_view(self, period):
+        period = period if period in MAP_PERIODS else "24h"
+        now = time.time()
+        here = self._station_context()[0]
+        out = self.stationlog.coverage(now - MAP_PERIODS[period], here, self.mapfeeds[period].read(), now)
+        out["period"] = period
+        return out
+
+    def maps_view(self):
+        with self.lock:
+            here = self._our_position()
+        return self.maps.status(here)
+
+    def hears_us_view(self):
+        here, radio = self._station_context()
+        out = self.stationlog.hears_us(here, radio)
+        with self.lock:
+            enabled = self.cfg["beacon"]["enabled"]
+            wanted = self.cfg["radio"]["power_dbm"]
+            digi_on = self.cfg["digi"]["mode"] != "off"
+            prof = config.radio_settings(self.cfg)[0]
+        lowest = max(power.FLOOR_DBM, hardware.antenna_power(hardware.CHIP_MIN_DBM, prof))
+        out["advice"] = self.stationlog.advice(radio, wanted, lowest, radio["cr"])
+        if digi_on:                                # a digipeater's reach should not shrink
+            out["advice"]["power"] = None
+        out.update(now=time.time(), beacon_on=enabled)
+        return out
+
+    def ask_signal(self, call):
+        """Queue one ?APRSSR to a station. None, or why not."""
+        call = (call or "").strip().upper()
+        view = self.station_view(call)
+        if not view or not view["askable"]:
+            return "That station can't be asked: only Ricardo's iGates and digipeaters answer, and only ones heard directly."
+        if self.cfg["station"]["callsign"] == "N0CALL":
+            return "Set your callsign first."
+        if self.radio_state != "ok":
+            return "The radio is not running."
+        if self.calls.state() != voicecall.IDLE:
+            return "Not during a voice call."
+        if call in self.ask_queue or self.stationlog.asked_recently(call, ASK_AGAIN_S):
+            return "Asked a moment ago: give it a minute."
+        self.ask_queue.append(call)
+        return None
 
     def heard_since(self, since_id=0):
         with self.lock:
@@ -1319,7 +1620,8 @@ class Station:
         if not ble:
             return {"enabled": cfg["ble"]["enabled"], "state": "off" if not cfg["ble"]["enabled"] else "needs a callsign"}
         return dict(ble.status(), enabled=True, tx=cfg["ble"]["tx"], sent=self.ble_sent, refused=self.ble_refused,
-                    last_refusal=self.ble_last_refusal)
+                    last_refusal=self.ble_last_refusal,
+                    refused_s_ago=None if self.ble_refused_at is None else int(time.monotonic() - self.ble_refused_at))
 
     def status(self):
         # the messenger's lock is taken before ours here, never inside it: its overview() asks us about heard stations while holding its own
@@ -1339,16 +1641,20 @@ class Station:
                 "callsign": cfg["station"]["callsign"],
                 "radio": {
                     "state": self.radio_state, "error": self.radio_error,
+                    "tx": self.on_air or self._lit(self.tx_at), "rx": self._lit(self.rx_at),
                     "board": prof["label"], "profile": cfg["radio"]["profile"], "freq_mhz": rs["freq_mhz"], "sf": rs["sf"],
                     "bw_khz": rs["bw_khz"], "cr": rs["cr"], "chip_dbm": rs["chip_dbm"],
                     "antenna_dbm": hardware.antenna_power(rs["chip_dbm"], prof),
                     "max_antenna_dbm": hardware.antenna_power(prof["max_chip_dbm"], prof),
+                    # for the front panel's power and speed choices
+                    "set_dbm": cfg["radio"]["power_dbm"], "min_antenna_dbm": hardware.antenna_power(hardware.CHIP_MIN_DBM, prof),
+                    "power_levels": hardware.power_levels(prof), "multi_sf": hardware.is_concentrator(prof),
                     "noise": self._noise_summary(),
                     "measures_noise": getattr(self.radio, "measures_noise", True),
                 },
                 "gps": gps,
                 "beacon": {
-                    "enabled": cfg["beacon"]["enabled"],
+                    "enabled": cfg["beacon"]["enabled"], "interval_min": cfg["beacon"]["interval_min"],
                     "next_in_s": self._next_beacon_in() if cfg["beacon"]["enabled"] else None,
                     "smart": self._smart_status(cfg["beacon"]),
                     "last": self.last_beacon, "note": self.beacon_note,
@@ -1361,10 +1667,10 @@ class Station:
                 "digi": {"mode": cfg["digi"]["mode"], "timing": cfg["digi"]["timing"], "waiting": len(self.digi_jobs)},
                 "igate": dict(self.aprsis.status(), enabled=True) if self.aprsis else {
                     "enabled": cfg["igate"]["enabled"],
-                    "state": "off" if not cfg["igate"]["enabled"] else "needs a callsign"},
+                    "state": "off" if not cfg["igate"]["enabled"] else "offline" if self.offline else "needs a callsign"},
                 "voice": cfg["voice"]["play"],
                 "ble": self._ble_status(cfg),
                 "mqtt": dict(self.mqtt.status(), enabled=True) if self.mqtt else {
                     "enabled": cfg["mqtt"]["enabled"],
-                    "state": "off" if not cfg["mqtt"]["enabled"] else "needs a callsign"},
+                    "state": "off" if not cfg["mqtt"]["enabled"] else "offline" if self.offline else "needs a callsign"},
             }

@@ -5,6 +5,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import socket
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,10 +15,16 @@ from . import config, gps, hardware, igate, sx1302
 log = logging.getLogger("web")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/messages.js": "messages.js", "/voice.js": "voice.js",
+FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/messages.js": "messages.js", "/voice.js": "voice.js", "/stations.js": "stations.js", "/stationtabs.js": "stationtabs.js", "/channel.js": "channel.js", "/panel.js": "panel.js",
+         "/map.js": "map.js",
          **{f"/symbols/symbols-{n}.png": f"symbols/symbols-{n}.png" for n in range(3)}}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".png": "image/png"}
+         ".png": "image/png", ".pbf": "application/x-protobuf", ".txt": "text/plain; charset=utf-8"}
+# the map's libraries and label fonts: large, and they never change under the same name, so a browser may keep them
+KEPT = {"/" + os.path.relpath(os.path.join(folder, name), STATIC).replace(os.sep, "/"):
+        os.path.relpath(os.path.join(folder, name), STATIC)
+        for top in ("vendor", "fonts") for folder, _, names in os.walk(os.path.join(STATIC, top)) for name in names
+        if os.path.splitext(name)[1] in TYPES}
 MAX_BODY = 64 * 1024
 
 
@@ -57,6 +64,53 @@ class Handler(BaseHTTPRequestHandler):
         path = os.path.join(STATIC, name)
         with open(path, "rb") as f:
             self._send(200, f.read(), TYPES[os.path.splitext(name)[1]])
+
+    def _kept(self, name):
+        with open(os.path.join(STATIC, name), "rb") as f:
+            body = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", TYPES[os.path.splitext(name)[1]])
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "public, max-age=604800")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _map_file(self, path):
+        """A downloaded map: whole, or the one piece a Range header asks for, which is how the page reads it."""
+        with open(path, "rb") as f:
+            size = os.fstat(f.fileno()).st_size
+            asked = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+            start, end, code = 0, size - 1, 200
+            if asked and (asked[1] or asked[2]):
+                if asked[1]:
+                    start, end = int(asked[1]), min(int(asked[2]) if asked[2] else size - 1, size - 1)
+                else:
+                    start = max(0, size - int(asked[2]))
+                code = 206
+                if start > end or start >= size:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+            self.send_response(code)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if code == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            f.seek(start)
+            left = end - start + 1
+            while left:
+                piece = f.read(min(65536, left))
+                if not piece:
+                    break
+                self.wfile.write(piece)
+                left -= len(piece)
 
     # ---- who is asking ----
 
@@ -111,6 +165,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path in FILES:
                 return self._file(FILES[url.path])
+            if url.path in KEPT:
+                return self._kept(KEPT[url.path])
+            if url.path.startswith("/maps/") and url.path.endswith(".pmtiles"):
+                path = st.maps.path_of(url.path[len("/maps/"):-len(".pmtiles")])
+                return self._map_file(path) if path else self._json({"error": "Not found"}, 404)
+            if url.path.startswith(("/maps/", "/vendor/", "/fonts/")):      # never the page in a file's place
+                return self._json({"error": "Not found"}, 404)
             if url.path == "/api/status":
                 data = st.status()
                 data["network"] = self.wifi.status() if self.wifi else None
@@ -118,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/voice":
                 return self._json(st.voice_status())
             if url.path == "/api/voice/recordings":
-                return self._json({"recordings": st.recordings.list(limit=30)})
+                return self._json({"recordings": st.recordings.list(limit=30), "total": st.recordings.count()})
             if url.path == "/api/voice/recordings.csv":
                 return self._download(st.recordings.csv().encode(), "text/csv", "parrot-recordings.csv")
             if url.path.startswith("/api/voice/recordings/"):
@@ -131,6 +192,29 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/heard":
                 since = int(q.get("since", ["0"])[0] or 0)
                 return self._json({"heard": st.heard_since(since)})
+            if url.path == "/api/stations":
+                return self._json(st.stations_view(q.get("period", ["hour"])[0]))
+            if url.path == "/api/station":
+                found = st.station_view(q.get("call", [""])[0])
+                return self._json(found) if found else self._json({"error": "Nothing is known about that station"}, 404)
+            if url.path in ("/api/station/numbers", "/api/station/who", "/api/station/way"):
+                view = {"numbers": st.station_numbers, "who": st.station_hears, "way": st.station_way}[url.path.rsplit("/", 1)[1]]
+                found = view(q.get("call", [""])[0])
+                return self._json(found) if found else self._json({"error": "Nothing is known about that station"}, 404)
+            if url.path == "/api/map":
+                return self._json(st.map_view(q.get("period", [""])[0], q.get("links", [""])[0] == "1"))
+            if url.path == "/api/map/coverage":
+                return self._json(st.coverage_view(q.get("period", [""])[0]))
+            if url.path == "/api/maps":
+                return self._json(st.maps_view())
+            if url.path == "/api/maps/regions":
+                return self._json({"regions": st.maps.region_list()})
+            if url.path == "/api/channel":
+                return self._json(st.channel_view(q.get("period", ["1h"])[0]))
+            if url.path == "/api/compare":
+                return self._json(st.compare_view())
+            if url.path == "/api/hears-you":
+                return self._json(st.hears_us_view())
             if url.path == "/api/settings":
                 settings = st.settings()
                 call = settings["station"]["callsign"]
@@ -162,8 +246,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self.wifi.status() if self.wifi else {"available": False})
             if url.path == "/api/wifi/scan":
                 return self._json({"networks": self.wifi.scan() if self.wifi else []})
+            if url.path.startswith("/api/"):                  # an open page newer than this program: say so plainly
+                return self._json({"error": "Not found"}, 404)
             # Anything else gets the page, so a phone joining the hotspot pops it up as a sign-in page.
             return self._file("index.html")
+        except (BrokenPipeError, ConnectionResetError):       # the browser went elsewhere part way through
+            return None
         except Exception as exc:
             log.exception("GET %s", url.path)
             return self._json({"error": str(exc)}, 500)
@@ -207,9 +295,25 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/voice/stop":
                 self.station.talk_stop(body.get("id"))
                 return self._json({"ok": True})
+            if url.path in ("/api/maps/size", "/api/maps/download", "/api/maps/cancel", "/api/maps/delete"):
+                what = url.path.rsplit("/", 1)[1]
+                if what == "cancel":
+                    why = self.station.maps.cancel()
+                elif what == "download":
+                    why = self.station.maps.download()
+                else:
+                    given = body.get("region" if what == "size" else "id")
+                    why = getattr(self.station.maps, what)(given if isinstance(given, str) else "")
+                return self._json({"error": why} if why else {"ok": True}, 409 if why else 200)
             if url.path == "/api/beacon":
                 self.station.beacon_now()
                 return self._json({"ok": True})
+            if url.path == "/api/compare/ask":
+                asked, why = self.station.ask_all()
+                return self._json({"asked": asked} if asked else {"error": why}, 200 if asked else 409)
+            if url.path == "/api/station/ask":
+                why = self.station.ask_signal(str(body.get("call", "")))
+                return self._json({"ok": True} if why is None else {"error": why}, 200 if why is None else 409)
             if url.path.startswith("/api/messages/"):
                 return self._messages_post(url.path[len("/api/messages/"):], body)
             if url.path == "/api/wifi/connect" and self.wifi:
@@ -282,10 +386,14 @@ class Handler(BaseHTTPRequestHandler):
         return hmac.compare_digest(given.encode(), want.encode())
 
 
+class _Server(ThreadingHTTPServer):
+    request_queue_size = 32        # a page asks for all its files at once: the default of 5 turns some away
+
+
 def serve(station, wifi, host, port):
     Handler.station = station
     Handler.wifi = wifi
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = _Server((host, port), Handler)
     server.daemon_threads = True
     log.info("web page on http://%s:%d", host or "0.0.0.0", port)
     return server
