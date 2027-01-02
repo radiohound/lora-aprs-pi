@@ -266,7 +266,8 @@ Three pages, drawn over a map kept on the Pi.
   week. **RF links** (off to start with) adds a link for each pair known to have heard each other:
   Strong (12 dB or more to spare), Good (3 or more) or Weak, thicker for more packets. Tap a
   station for its figures and for arrows that point to who heard. The links come from your own
-  radio and from the public map, which is not read while RF links are off.
+  radio and from the public map, which is not read while RF links are off. The map opens on the
+  stations within 100 km (60 miles) of you; zoom out for the rest, and ◎ brings you back.
 - **Where you were heard** (**Coverage** on a phone): a dot for each place your beacons were sent
   from in the last hour, day or week, coloured by the best report of it: Strong, Good, Weak, Heard
   (no figures) or No report. Tap one for who heard it. With a GPS on a moving station it fills in

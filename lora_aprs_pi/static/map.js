@@ -377,13 +377,23 @@ function mapTap(e) {
   else mapFit(true, true);          // the card comes or goes: make room for it
 }
 
-// Show everything, clear of the card: at first and whenever a station comes or goes, until the map is moved by
-// hand or a station is chosen; and with the ◎ button.
+// The public map reaches hundreds of miles: "who hears whom" opens on your own part of it, every station within
+// AROUND_KM and at least the nearest few. The rest is drawn too; zoom out to see it.
+const AROUND_KM = 100, AROUND_LEAST = 3;
+function aroundYou(D) {
+  const placed = D.stations.filter((s) => s.distance_km !== null).sort((a, b) => a.distance_km - b.distance_km);
+  if (!D.me || !placed.length) return D.stations;                 // nowhere to measure from
+  const near = placed.filter((s, i) => s.distance_km <= AROUND_KM || i < AROUND_LEAST);
+  return near.concat(D.stations.filter((s) => s.call === MP.chosen && !near.includes(s)));
+}
+
+// Your surroundings (or all your beacons), clear of the card: at first and whenever a station there comes or goes,
+// until the map is moved by hand or a station is chosen; and with the ◎ button.
 function mapFit(again, ease) {
   if (!MP.map) return;
   const D = page === "coverage" ? MP.cover : MP.data;
   if (!D || !MP.maps) return;
-  const points = (page === "coverage" ? D.points : D.stations).map((p) => [p.lon, p.lat]);
+  const points = (page === "coverage" ? D.points : aroundYou(D)).map((p) => [p.lon, p.lat]);
   if (D.me) points.push([D.me.lon, D.me.lat]);
   const key = `${page} ${points.map(String).sort().join(" ")}`;
   if (!again && (MP.moved || MP.chosen || key === MP.fitted)) return;
