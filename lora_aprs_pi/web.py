@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/voice":
                 return self._json(st.voice_status())
             if url.path == "/api/voice/recordings":
-                return self._json({"recordings": st.recordings.list(limit=30)})
+                return self._json({"recordings": st.recordings.list(limit=30), "total": st.recordings.count()})
             if url.path == "/api/voice/recordings.csv":
                 return self._download(st.recordings.csv().encode(), "text/csv", "parrot-recordings.csv")
             if url.path.startswith("/api/voice/recordings/"):

@@ -528,15 +528,10 @@ class Station:
     def voice_status(self):
         with self.lock:
             vc = dict(self.cfg["voice"])
-            here = self._our_position()
-            stations, seen = [], {self.cfg["station"]["callsign"]}
-            for e in self.heard:                    # newest first
-                who = (e.get("source") or "").upper()
-                if e.get("dir") == "rx" and who not in seen and callctl.voice_call_sign(who):
-                    seen.add(who)
-                    stations.append({"call": who, "time": e["time"], "rssi": e.get("rssi"), "distance_km": e.get("distance_km")})
-                    if len(stations) == 6:
-                        break
+            mine = self.cfg["station"]["callsign"]
+        here, radio = self._station_context()
+        # who can be called: heard here without a relay, as a call has to be
+        stations = [s for s in self.stationlog.heard_direct(here, radio) if s["call"] != mine and callctl.voice_call_sign(s["call"])][:6]
         del vc["device"]
         with self.lock:
             prof = config.radio_settings(self.cfg)[0]

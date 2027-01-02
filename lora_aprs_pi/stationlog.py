@@ -303,6 +303,17 @@ class StationLog:
         s.update(self._where(e, here))
         return s
 
+    def heard_direct(self, here, radio):
+        """The stations we have heard without a relay, newest first: the ones a voice call can reach."""
+        with self.lock:
+            out = []
+            for e in sorted((e for e in self.stations.values() if e["direct"]), key=lambda e: -e["direct"]["t"]):
+                d = e["direct"]
+                out.append(dict(self._where(e, here), call=e["call"], what=self._what(e), time=d["t"],
+                                rssi=None if d.get("rssi") is None else round(d["rssi"]),
+                                level=self._level(d, radio)["level"]))
+            return out
+
     @staticmethod
     def _level(signal, radio):
         if not signal or signal.get("rssi") is None or signal.get("snr") is None:

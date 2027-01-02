@@ -56,7 +56,7 @@ function inMinutes(s) {
 
 // ---------- places and pages ----------
 
-// Each page: the place in the menu it belongs to, and the section that shows it. The six settings
+// Each page: the place in the menu it belongs to, and the section that shows it. The settings
 // pages are parts of one form, so that one Save covers them all.
 const PAGES = {
   status:   { place: "status",   section: "status",   hash: "status" },
@@ -65,7 +65,8 @@ const PAGES = {
   one:      { place: "stations", section: "one",      hash: "stations/call", menu: "around" },      // one station
   heard:    { place: "stations", section: "heard",    hash: "stations/heard" },
   messages: { place: "messages", section: "messages", hash: "messages" },
-  voice:    { place: "messages", section: "voice",    hash: "voice" },
+  calls:    { place: "calls",    section: "voice",    hash: "calls", own: true },      // what the place itself opens
+  recordings: { place: "calls",  section: "recordings", hash: "calls/recordings" },
   station:  { place: "settings", section: "settings", hash: "settings/station", title: "Station",
               lede: "Who this station is, and where it is." },
   radio:    { place: "settings", section: "settings", hash: "settings/radio", title: "Radio",
@@ -74,12 +75,14 @@ const PAGES = {
               lede: "When and how this station announces itself. Who it is and where it is are under Station." },
   relay:    { place: "settings", section: "settings", hash: "settings/relay", title: "Relay and internet",
               lede: "What this station passes on for others." },
-  phone:    { place: "settings", section: "settings", hash: "settings/phone", title: "Phone and voice",
-              lede: "What connects to this station: a phone app, and voice." },
+  phone:    { place: "settings", section: "settings", hash: "settings/phone", title: "Phone",
+              lede: "A phone app connected to this station over Bluetooth." },
+  voice:    { place: "settings", section: "settings", hash: "settings/voice", title: "Voice",
+              lede: "Talk with a pager or T-Deck through a USB headset on the Pi. Not encrypted." },
   network:  { place: "settings", section: "settings", hash: "settings/network", title: "Network",
               lede: "How you reach this page." },
 };
-const SECTIONS = ["status", "around", "hears", "one", "heard", "messages", "voice", "settings"];
+const SECTIONS = ["status", "around", "hears", "one", "heard", "messages", "voice", "recordings", "settings"];
 let page = null;
 let openCall = "";            // the station the page "one" shows
 
@@ -94,6 +97,7 @@ function pageFor(hash) {
     }
     return b === "heard" ? "heard" : b === "hears-you" ? "hears" : "around";
   }
+  if (a === "calls" || a === "voice") return b === "recordings" ? "recordings" : "calls";      // "voice": links made before
   if (a === "wifi") return "network";
   return PAGES[a] ? a : "status";
 }
@@ -111,7 +115,8 @@ function show(name) {
   const hash = page === "one" ? `${p.hash}/${encodeURIComponent(openCall)}` : p.hash;
   if (page !== "messages" || !location.hash.startsWith("#messages")) history.replaceState(null, "", `#${hash}`);
   if (from && (from !== page || page === "one")) window.scrollTo(0, 0);
-  if (p.place === "stations" && typeof stationsShown === "function") stationsShown(page);   // (stations.js loads last)
+  if (p.place === "stations" && typeof stationsShown === "function") stationsShown(page);   // (stations.js and voice.js load later)
+  if (p.place === "calls" && typeof callsShown === "function") callsShown();
 }
 window.addEventListener("hashchange", () => show(pageFor(location.hash)));
 
@@ -128,7 +133,7 @@ function mark() {
   for (const a of document.querySelectorAll(".menu .place")) {
     const here = a.dataset.place === p.place;
     a.classList.toggle("here", here);
-    if (here && one) a.setAttribute("aria-current", "page");
+    if (here && (one || p.own)) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
   for (const a of document.querySelectorAll("a[data-page]")) {
@@ -172,7 +177,7 @@ function renderStatus(s) {
     $("#t-voice").hidden = !s.voice;
     mark();
   }
-  if (!s.voice && !$("#tab-voice").hidden) show("status");
+  if (!s.voice && PAGES[page].place === "calls") show("status");
   const r = s.radio;
   const lamp = $("#lamp");
   const radioText = `${r.freq_mhz.toFixed(3)} MHz, SF${r.sf}, ${r.bw_khz} kHz, CR 4/${r.cr}`;
@@ -446,6 +451,7 @@ function showSettingsPage(name, from) {
   // read the station's settings when coming in, but never over changes that are not saved yet
   if ((!from || PAGES[from].section !== "settings") && !changed()) loadSettings().catch((e) => saveNote(e.message, "bad"));
   if (name === "network") loadWifi();
+  if (name === "voice" && typeof voiceLabels === "function") voiceLabels();
 }
 
 // Every box and tick of the form as text, so changes can be counted whichever page they are on.
@@ -653,7 +659,12 @@ function fillForm(form, settings) {
     if (input.name.startsWith("radio.rx_channels")) continue;     // built by buildChannels
     const v = getPath(settings, input.name);
     if (input.type === "checkbox") input.checked = !!v;
-    else input.value = v === null || v === undefined ? "" : v;
+    else {
+      // a voice value set by hand in the file is shown as it is, not as a blank that Save would refuse
+      if (input.tagName === "SELECT" && input.name.startsWith("voice.") && v !== undefined
+          && ![...input.options].some((o) => o.value === String(v))) input.add(new Option(String(v), String(v)));
+      input.value = v === null || v === undefined ? "" : v;
+    }
     clearError(input);
   }
 }

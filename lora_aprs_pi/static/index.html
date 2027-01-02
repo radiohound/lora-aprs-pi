@@ -32,7 +32,11 @@
   <a id="t-messages" class="place" data-place="messages" href="#messages">Messages <span id="msg-badge" class="badge" hidden></span></a>
   <div class="pages" data-of="messages" hidden>
     <a data-page="messages" href="#messages">Conversations</a>
-    <a id="t-voice" data-page="voice" href="#voice" hidden>Calls</a>
+  </div>
+  <a id="t-voice" class="place" data-place="calls" href="#calls" hidden>Calls</a>
+  <div class="pages" data-of="calls" hidden>
+    <a class="phone-only" data-page="calls" href="#calls">Call</a>
+    <a data-page="recordings" href="#calls/recordings">Recordings</a>
   </div>
   <a id="t-settings" class="place" data-place="settings" href="#settings">Settings</a>
   <div class="pages" data-of="settings" hidden>
@@ -40,7 +44,8 @@
     <a data-page="radio" href="#settings/radio">Radio</a>
     <a data-page="beacon" href="#settings/beacon">Beacon</a>
     <a data-page="relay" href="#settings/relay">Relay and internet</a>
-    <a data-page="phone" href="#settings/phone">Phone and voice</a>
+    <a data-page="phone" href="#settings/phone">Phone</a>
+    <a data-page="voice" href="#settings/voice">Voice</a>
     <a data-page="network" href="#settings/network">Network</a>
   </div>
 </nav>
@@ -138,42 +143,47 @@
   </section>
 
   <!-- Calls (voice) -->
-  <section id="tab-voice" class="tab voice" hidden aria-labelledby="h-voice">
+  <section id="tab-voice" class="tab wide voice" hidden aria-labelledby="h-voice">
     <h2 id="h-voice" class="page-title">Calls</h2>
-    <p id="v-channel" class="hint">–</p>
-    <p id="v-who" class="v-who">&nbsp;</p>
-    <p id="v-sub" class="hint">&nbsp;</p>
-    <button id="v-answer" class="ptt" type="button" data-in="ringing">Answer</button>
-    <button id="v-ptt" class="ptt" type="button" data-in="talk incall" disabled>Hold to talk</button>
-    <p id="v-note" class="hint">&nbsp;</p>
+    <p class="page-lede"><span id="v-channel">–</span><span data-in="home"> · <a href="#settings/voice">Voice settings</a></span></p>
+    <div class="v-call">
+      <p id="v-who" class="v-who">&nbsp;</p>
+      <p id="v-sub" class="hint">&nbsp;</p>
+      <button id="v-answer" class="ptt" type="button" data-in="ringing">Answer</button>
+      <button id="v-ptt" class="ptt" type="button" data-in="talk incall" disabled>Hold to talk</button>
+      <p id="v-note" class="hint">&nbsp;</p>
+    </div>
     <div data-in="home">
-      <h2>Call a station</h2>
-      <div id="v-stations"></div>
+      <h3>Call a station</h3>
+      <table class="list calls">
+        <thead><tr><th>Station</th><th>You hear it</th><th>Where</th><th>Heard</th><th><span class="sr-only">Call</span></th></tr></thead>
+        <tbody id="v-stations"></tbody>
+      </table>
+      <p id="v-none" class="empty" hidden>No station has been heard directly yet.</p>
       <form id="v-other" class="v-row"><input id="v-other-call" placeholder="Other call sign" autocapitalize="characters" autocomplete="off"><button class="primary">Call</button></form>
       <button id="v-to-talk" class="quiet v-wide" type="button">Talk on the channel (no call)</button>
-      <button id="v-to-settings" class="quiet v-wide" type="button">Voice settings</button>
-    </div>
-    <form id="v-settings" data-in="settings">
-      <label>Voice channel<select name="freq_mhz"><option value="433.2">433.200</option><option value="433.3">433.300</option><option value="433.4">433.400</option><option value="433.6">433.600</option></select></label>
-      <label>Spreading factor<select name="sf"><option value="5">SF5</option><option value="6">SF6</option><option value="7">SF7</option><option value="8">SF8</option></select></label>
-      <label>Speech<select name="mode"><option value="auto">Automatically select best voice codec for both radios</option><option value="2400ec">2400 EC</option><option value="3200">3200</option><option value="2400">2400</option><option value="1600">1600</option><option value="neural">Neural 2400 (phone or Pi only)</option><option value="neural-ec">Neural EC (phone or Pi only)</option></select></label>
-      <p class="hint">Neural voices can only be heard by a phone or a Raspberry Pi. A pager or T-Deck without a phone cannot hear them.</p>
-      <label>Voice power<select name="power_dbm"><option value="2">2 dBm</option><option value="5">5 dBm</option><option value="10">10 dBm</option><option value="14">14 dBm</option><option value="17">17 dBm</option><option value="20">20 dBm</option><option value="22">22 dBm</option></select></label>
-      <label>Microphone gain<select name="mic_gain"><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select></label>
-      <label>Headset volume<select name="volume"><option value="25">25%</option><option value="40">40%</option><option value="60">60%</option><option value="80">80%</option><option value="100">100%</option></select></label>
-      <label>Ring on a call<select name="ring"><option value="true">On</option><option value="false">Off</option></select></label>
-      <label>Answer my own call sign by itself<select name="auto_answer"><option value="false">Off</option><option value="true">On</option></select></label>
-      <p id="v-save-msg" class="hint"></p>
-      <button class="primary v-wide">Save</button>
-    </form>
-    <div id="v-recordings" data-in="home" hidden>
-      <h2>Test recordings</h2>
-      <div id="v-rec-list"></div>
-      <a class="v-wide v-link" href="/api/voice/recordings.csv">Download all as a spreadsheet (CSV)</a>
+      <p id="v-rec-note" class="hint" hidden>Range-test recordings are on their own page: <a href="#calls/recordings">Recordings (<span id="v-rec-n">0</span>)</a></p>
     </div>
     <button id="v-decline" class="v-red v-wide" type="button" data-in="ringing">Decline</button>
     <button id="v-end" class="v-red v-wide" type="button" data-in="calling incall">End call</button>
-    <button id="v-back" class="quiet v-wide" type="button" data-in="talk settings">Back</button>
+    <button id="v-back" class="quiet v-wide" type="button" data-in="talk">Back</button>
+  </section>
+
+  <!-- Recordings of range tests -->
+  <section id="tab-recordings" class="tab wide" hidden aria-labelledby="h-rec">
+    <div class="page-head">
+      <div>
+        <h2 id="h-rec" class="page-title">Recordings</h2>
+        <p id="rec-lede" class="page-lede">&nbsp;</p>
+      </div>
+      <a id="rec-csv" class="quiet button" href="/api/voice/recordings.csv" hidden>Download all (CSV)</a>
+    </div>
+    <table id="rec-table" class="list recs" hidden>
+      <thead><tr><th>Time</th><th>Station</th><th>Home heard</th><th>Echo</th><th>Signal</th><th>Distance</th><th>Listen</th><th><span class="sr-only">More</span></th></tr></thead>
+      <tbody id="rec-list"></tbody>
+    </table>
+    <p id="rec-none" class="empty" hidden></p>
+    <button id="rec-more" class="quiet rec-more" type="button" hidden></button>
   </section>
 
   <!-- Packets heard -->
@@ -643,7 +653,7 @@
         </fieldset>
       </div>
 
-      <!-- Phone and voice: what connects to it -->
+      <!-- Phone: a phone app over Bluetooth -->
       <div class="setpage" data-page="phone">
         <fieldset>
           <legend>Phone app over Bluetooth</legend>
@@ -662,20 +672,45 @@
               passkey, which is shown here on the Status page. Needs the Pi's Bluetooth or a USB Bluetooth 4.0+ adapter.</p>
           </details>
         </fieldset>
+      </div>
+
+      <!-- Voice: calls and range testing -->
+      <div class="setpage" data-page="voice">
+        <fieldset>
+          <legend class="sr-only">Voice</legend>
+          <label class="check"><input type="checkbox" name="voice.play"> Voice over LoRa (experimental)</label>
+          <p class="hint">Adds <b>Calls</b> to the menu, with <b>Recordings</b> under it. With a single-radio HAT, APRS pauses during a call.</p>
+        </fieldset>
 
         <fieldset>
-          <legend>Voice</legend>
-          <label class="check"><input type="checkbox" name="voice.play"> Voice over LoRa (experimental)</label>
-          <p class="hint">Adds <b>Calls</b>, under Messages, to talk with a pager or T-Deck through a USB headset plugged into the Pi. It is not encrypted. With a single-radio HAT, APRS pauses during a call.</p>
-          <label class="check"><input type="checkbox" name="voice.parrot"> Parrot mode (for testing range alone)</label>
-          <p class="hint">Answers calls by itself, records them and sends each transmission back. Needs Voice over LoRa ticked. No headset needed.</p>
+          <legend>Channel</legend>
+          <label>Voice channel<select name="voice.freq_mhz"><option value="433.2">433.200</option><option value="433.3">433.300</option><option value="433.4">433.400</option><option value="433.6">433.600</option></select></label>
+          <label>Spreading factor<select name="voice.sf"><option value="5">SF5</option><option value="6">SF6</option><option value="7">SF7</option><option value="8">SF8</option></select></label>
+          <label>Voice power<select name="voice.power_dbm" id="voice-power"><option value="2">2 dBm</option><option value="5">5 dBm</option><option value="10">10 dBm</option><option value="14">14 dBm</option><option value="17">17 dBm</option><option value="20">20 dBm</option><option value="22">22 dBm</option></select></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Speech and headset</legend>
+          <label>Speech<select name="voice.mode"><option value="auto">Pick the best for both radios</option><option value="2400ec">2400 EC</option><option value="3200">3200</option><option value="2400">2400</option><option value="1600">1600</option><option value="neural">Neural 2400 (phone or Pi only)</option><option value="neural-ec">Neural EC (phone or Pi only)</option></select></label>
+          <p class="hint">A pager or T-Deck on its own cannot hear the neural voices.</p>
+          <label>Microphone gain<select name="voice.mic_gain"><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select></label>
+          <label>Headset volume<select name="voice.volume"><option value="25">25%</option><option value="40">40%</option><option value="60">60%</option><option value="80">80%</option><option value="100">100%</option></select></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Incoming calls</legend>
+          <label class="check"><input type="checkbox" name="voice.ring"> Ring on a call</label>
+          <label class="check"><input type="checkbox" name="voice.auto_answer"> Answer my own call sign by itself</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Range testing</legend>
+          <label class="check"><input type="checkbox" name="voice.parrot"> Parrot mode</label>
+          <p class="hint">For the station left at home: it answers calls by itself, records them and sends each transmission back. No headset needed.</p>
           <label class="check"><input type="checkbox" name="voice.record"> Record my range tests</label>
-          <p class="hint">For the station you take with you: keeps what you sent, what the parrot heard, the echo, and where you were. Also tick <b>Use the GPS position</b> under <a href="#settings/station">Station</a>.</p>
-          <div id="parrot-fields">
-            <label>Answer only these call signs<input name="voice.parrot_calls" autocapitalize="characters" autocomplete="off" placeholder="Empty: your own, any number"></label>
-            <label>Send it back after<select name="voice.parrot_delay_s"><option value="2">2 seconds</option><option value="4">4 seconds</option><option value="8">8 seconds</option><option value="15">15 seconds</option></select></label>
-            <label>Voice power<select name="voice.power_dbm" id="parrot-power"><option value="2">2 dBm</option><option value="5">5 dBm</option><option value="10">10 dBm</option><option value="14">14 dBm</option><option value="17">17 dBm</option><option value="20">20 dBm</option><option value="22">22 dBm</option></select></label>
-          </div>
+          <p class="hint">For the station you take with you: keeps what you sent, what the parrot heard, the echo, and where you were. Also turn on <b>Use the GPS position</b> under <a href="#settings/station">Station</a>.</p>
+          <label>Parrot answers only these call signs<input name="voice.parrot_calls" autocapitalize="characters" autocomplete="off" placeholder="Your own, any number"></label>
+          <label>Parrot sends it back after<select name="voice.parrot_delay_s"><option value="2">2 seconds</option><option value="4">4 seconds</option><option value="8">8 seconds</option><option value="15">15 seconds</option></select></label>
         </fieldset>
       </div>
 
@@ -714,7 +749,7 @@
 
 <script src="/app.js"></script>
 <script src="/messages.js"></script>
-<script src="/voice.js"></script>
 <script src="/stations.js"></script>
+<script src="/voice.js"></script>
 </body>
 </html>

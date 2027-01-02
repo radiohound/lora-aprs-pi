@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 
-from lora_aprs_pi import hardware, sim_radio, talk, voice, voicecall, voicefec
+from lora_aprs_pi import hardware, parrot, sim_radio, talk, voice, voicecall, voicefec
 from lora_aprs_pi.station import Station
 
 AIR = []                                    # every radio on the air
@@ -374,6 +374,15 @@ class ParrotConcentrator(Parrot):
 
 class TwoConcentrators(TwoStations):
     profile = "rak2287_433"
+
+
+class Recordings(unittest.TestCase):
+    def test_the_count_is_of_all_of_them_not_only_those_listed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = parrot.Store(folder)
+            for i in range(3):
+                store.save({"name": store.new_name("N0PAL-4", 1_000_000 + i), "call": "N0PAL-4", "packets": []})
+            self.assertEqual((store.count(), len(store.list(limit=2))), (3, 2))
 
 
 if __name__ == "__main__":

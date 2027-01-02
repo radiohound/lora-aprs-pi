@@ -101,6 +101,20 @@ class Groups(Book):
         self.assertIsNone(d["hears_you"])
 
 
+class WhoCanBeCalled(Book):
+    def test_only_those_heard_without_a_relay_newest_first(self):
+        self.log.packet(packet("N0OLD-1", rssi=-135, snr=-18))
+        self.now += 60
+        self.log.packet(packet("N0FAR-1", path="N0HILL-1*", info="!3704.20N/12133.80W>car", lat=37.07, lon=-121.5633))
+        self.now += 60
+        self.log.packet(packet("N0NEW-1", info="!3709.00N/12133.60W>car", lat=37.15, lon=-121.56))
+        got = self.log.heard_direct(HERE, RADIO)
+        self.assertEqual([s["call"] for s in got], ["N0NEW-1", "N0HILL-1", "N0OLD-1"])     # N0FAR-1 only came by relay
+        self.assertEqual((got[0]["level"], got[0]["rssi"], got[0]["time"], got[2]["level"]), (3, -100, self.now, 1))
+        self.assertEqual((got[1]["what"], got[1]["distance_km"]), ("Digipeater", None))
+        self.assertGreater(got[0]["distance_km"], 5)
+
+
 class HearsUs(Book):
     def beacon(self, info="!3704.20N/12133.60W-me", power_dbm=20):
         self.log.beacon_sent(info, power_dbm)
@@ -283,6 +297,16 @@ class InTheStation(unittest.TestCase):
         self.st._start_mqtt()
         self.assertEqual((self.st.aprsis, self.st.mqtt, self.st.events), (None, None, None))
 
+    def test_the_calls_list_is_who_was_heard_directly_and_outlives_a_restart(self):
+        self.hear(b"N0FAR-1>APLRT1,N0HILL-1*:>car", rssi=-110.0, snr=-2.0)
+        self.hear(b"N0PAL-4>APZPGR:>pager")
+        got = {s["call"]: s for s in self.st.voice_status()["stations"]}
+        self.assertEqual(sorted(got), ["N0HILL-1", "N0PAL-4"])
+        self.assertEqual((got["N0PAL-4"]["what"], got["N0PAL-4"]["level"], got["N0PAL-4"]["rssi"]), ("Pager or T-Deck", 3, -100))
+        self.st.stationlog.flush(force=True)
+        again = Station(os.path.join(self.dir.name, "config.json"), simulate=True)
+        self.assertEqual(sorted(s["call"] for s in again.voice_status()["stations"]), ["N0HILL-1", "N0PAL-4"])
+
     def test_who_cannot_be_asked(self):
         self.hear(b"N0CAR-9>APLRT1:>driving")
         self.st.radio_state = "ok"
@@ -322,6 +346,7 @@ class Requests(unittest.TestCase):
             self.get("/api/station?call=N0NOBODY")
         self.assertEqual(e.exception.code, 404)
         self.assertIn("stations", json.loads(self.get("/api/hears-you")[1]))
+        self.assertEqual(json.loads(self.get("/api/voice/recordings")[1]), {"recordings": [], "total": 0})
         req = urllib.request.Request(self.base + "/api/station/ask", data=b'{"call":"N0NOBODY"}',
                                      headers={"Content-Type": "application/json"})
         with self.assertRaises(urllib.error.HTTPError) as e:

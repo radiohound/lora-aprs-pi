@@ -134,14 +134,20 @@ class Store:
         path = os.path.join(self.folder, filename)
         return path if os.path.isfile(path) else None
 
-    def list(self, limit=LISTED):
-        """Newest first, without the packets."""
+    def _names(self):
+        """The records' files, newest first."""
         try:
-            names = sorted((n for n in os.listdir(self.folder) if n.endswith(".json") and NAME.fullmatch(n)), reverse=True)
+            return sorted((n for n in os.listdir(self.folder) if n.endswith(".json") and NAME.fullmatch(n)), reverse=True)
         except OSError:
             return []
+
+    def count(self):
+        return len(self._names())
+
+    def list(self, limit=LISTED):
+        """Newest first, without the packets."""
         out = []
-        for n in names[:limit]:
+        for n in self._names()[:limit]:
             try:
                 with open(os.path.join(self.folder, n)) as f:
                     rec = json.load(f)

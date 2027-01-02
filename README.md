@@ -157,11 +157,12 @@ above the page.
 |---|---|
 | Status | Whether the radio is listening; the noise floor; radio settings; the power in use; APRS-IS login; MQTT; digipeater mode; the GPS, step by step (connected, receiving, position); packet counts, including damaged ones; and the next beacon and status message. **Send beacon now** sends one straight away, and the station's position to APRS-IS. |
 | Stations | **Around you**, **Who hears you** and a page for each station (see [Stations](#stations)). **Packets heard**: every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
-| Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on Messages counts what you haven't read. **Calls** appears here once voice is turned on. |
-| Settings | Six pages. **Station**: callsign, symbol (with its picture), comment, status message, position and GPS (the serial devices found on the Pi are offered as buttons). **Radio**: board, module, frequency, speed and power. **Beacon**: how often, path, format, auto reduced power and Smart Beaconing. **Relay and internet**: digipeater, iGate and MQTT. **Phone and voice**: Bluetooth TNC and Voice over LoRa. **Network**: join a WiFi network, the hotspot and the settings password. |
+| Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on Messages counts what you haven't read. |
+| Calls | Shown once voice is turned on: call a station heard directly, or talk on the voice channel. Under it, **Recordings**: what the range tests kept (see [Voice over LoRa](#voice-over-lora-experimental)). |
+| Settings | Seven pages. **Station**: callsign, symbol (with its picture), comment, status message, position and GPS (the serial devices found on the Pi are offered as buttons). **Radio**: board, module, frequency, speed and power. **Beacon**: how often, path, format, auto reduced power and Smart Beaconing. **Relay and internet**: digipeater, iGate and MQTT. **Phone**: Bluetooth TNC. **Voice**: Voice over LoRa, its channel and headset, incoming calls and range testing. **Network**: join a WiFi network, the hotspot and the settings password. |
 
 Settings are saved with the **Save** button that appears at the bottom once something has
-changed, together with a count of the changes and **Undo**. It covers all six pages.
+changed, together with a count of the changes and **Undo**. It covers all the Settings pages.
 
 The bar under your callsign is the station's lamp: green while listening, amber
 just after transmitting, red when the radio has a problem (with the reason).
@@ -292,7 +293,7 @@ Gating to APRS-IS is for licensed amateurs.
 
 ## Bluetooth LE TNC (phone APRS app)
 
-Settings → **Phone and voice** → Bluetooth. The station then acts as a **KISS over Bluetooth LE** TNC (the standard in
+Settings → **Phone**. The station then acts as a **KISS over Bluetooth LE** TNC (the standard in
 [hessu/aprs-specs, BLE-KISS-API.md](https://github.com/hessu/aprs-specs)), the same as the
 [LoRa APRS pager](https://github.com/radiohound/lora-aprs-pager) does. A phone app that speaks it (aprs.fi, PocketPacket, RadioMail) sees every packet
 this station hears or beacons, and can have its own messages sent through it. The Pi is the modem; the phone does the map, the messages and the APRS-IS link.
@@ -311,8 +312,8 @@ It is Bluetooth **LE**, not classic Bluetooth: choose "Bluetooth LE" or "BLE TNC
 Push-to-talk voice with a
 [LoRa APRS Pager or T-Deck](https://github.com/radiohound/lora-aprs-pager)
 running its LoRa Voice. It is off, with nothing about it on the page, until you
-tick **Settings → Phone and voice → Voice over LoRa (experimental)**. **Calls** then
-appears under Messages, from which you can:
+tick **Settings → Voice → Voice over LoRa (experimental)**. **Calls** then
+appears in the menu, from which you can:
 
 - **Call a station** and be called, as between a pager and a T-Deck: it rings,
   you answer, you hold the button to talk and let go to listen. Turn **Voice
@@ -320,8 +321,8 @@ appears under Messages, from which you can:
   channel, where the call is set up.
 - **Talk on the channel without a call**: anyone using **Monitor voice channel**
   hears you.
-- Choose the voice channel, spreading factor, speech rate, power, microphone
-  gain, headset volume, ringing, and answering by itself (your own callsign only).
+- Under **Settings → Voice**, choose the voice channel, spreading factor, speech rate, power,
+  microphone gain, headset volume, ringing, and answering by itself (your own callsign only).
 
 **You need** a USB headset, or a USB microphone and speaker, plugged into the Pi;
 it is found by itself. You talk and listen there, not through the phone showing
@@ -344,7 +345,7 @@ contributors, LGPL 2.1), used as installed by the system.
 
 ### Parrot mode: testing range alone
 
-Leave one station at home with **Parrot mode** ticked (Settings → Phone and voice; Voice over LoRa must be
+Leave one station at home with **Parrot mode** ticked (Settings → Voice; Voice over LoRa must be
 ticked too) and take a second one, or a pager or T-Deck, out with you.
 
 - **It answers by itself,** only your own callsign (any number) unless you list others.
@@ -353,7 +354,7 @@ ticked too) and take a second one, or a pager or T-Deck, out with you.
   lost.
 - **Damaged 2400 EC packets** (bad CRC) are repaired where possible, as the pager does, and the
   record counts them. A callsign or position is never taken from one.
-- **Recordings** are on the home station's Calls page: audio, your position and distance (when
+- **Recordings** are on the home station's Recordings page (under Calls): audio, your position and distance (when
   your radio sends a position), lost and damaged packets, RSSI, SNR and the noise floor (not on
   concentrator boards). Each has a packet log with the raw bytes, and all of them download as a
   spreadsheet. They are kept in `/etc/lora-aprs-pi/recordings` until you delete them; recording
@@ -363,7 +364,7 @@ ticked too) and take a second one, or a pager or T-Deck, out with you.
   antenna* under Radio, so raise that too if you want a strong echo.
 
 On the station you take with you, tick **Record my range tests** (leave Parrot mode off), and
-**Use the GPS position** under Station. Its Calls page then keeps, for each transmission: what you
+**Use the GPS position** under Station. Its Recordings page then keeps, for each transmission: what you
 sent, what the parrot heard, the echo (audio, lost packets, how many came back identical), RSSI,
 SNR, noise floor, your position, speed, distance and the GPS time. A call that gets no answer is
 recorded too, with where you were.
