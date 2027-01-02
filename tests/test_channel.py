@@ -204,6 +204,19 @@ class TestChannelInStation(unittest.TestCase):
         v = self.st.channel.view("10m", 12, False)
         self.assertEqual((v["listened_s"], v["tiles"][0]["busy"], v["you"]["share"]), (60, 0.0, 0))
 
+    def test_a_concentrator_says_how_each_packet_came_in(self):
+        def heard(mhz, sf, **more):
+            return dict({"freq_mhz": mhz, "sf": sf, "bw_khz": 125, "cr": 5, "if_chain": 0}, **more)
+        main = self.st.cfg["radio"]["freq_mhz"]
+        frame = frames.PLAIN + b"N0ABC-9>APLRT1:>from over there"
+        self.st._received(frame, -90.0, 5.0, 0, heard(main, 9))
+        self.st._received(frame, -90.0, 5.0, 0, heard(433.575, 7))
+        self.st._received(None, -128.0, -14.0, 0, heard(main, 12, damaged=b"x" * 30))
+        v = self.st.channel.view("10m", 12, True, [433.575])
+        self.assertEqual([r["sf"] for r in v["sfs"]], [9, 12])            # the other frequency is not among them
+        self.assertGreater(v["other"][0]["busy"], 0)
+        self.assertEqual([(w["call"], w["sf"]) for w in v["who"]], [("N0ABC-9", 9)])
+
     def test_listening_time_adds_up(self):
         self.st._listened_from = None
         self.st._channel_tick()
