@@ -60,6 +60,9 @@ function inMinutes(s) {
 // pages are parts of one form, so that one Save covers them all.
 const PAGES = {
   status:   { place: "status",   section: "status",   hash: "status" },
+  around:   { place: "stations", section: "around",   hash: "stations" },
+  hears:    { place: "stations", section: "hears",    hash: "stations/hears-you" },
+  one:      { place: "stations", section: "one",      hash: "stations/call", menu: "around" },      // one station
   heard:    { place: "stations", section: "heard",    hash: "stations/heard" },
   messages: { place: "messages", section: "messages", hash: "messages" },
   voice:    { place: "messages", section: "voice",    hash: "voice" },
@@ -76,14 +79,21 @@ const PAGES = {
   network:  { place: "settings", section: "settings", hash: "settings/network", title: "Network",
               lede: "How you reach this page." },
 };
-const SECTIONS = ["status", "heard", "messages", "voice", "settings"];
+const SECTIONS = ["status", "around", "hears", "one", "heard", "messages", "voice", "settings"];
 let page = null;
+let openCall = "";            // the station the page "one" shows
 
 // What the address after # asks for. Links made before the menu still work.
 function pageFor(hash) {
-  const [a, b] = hash.replace(/^#/, "").split("/");
+  const [a, b, ...rest] = hash.replace(/^#/, "").split("/");
   if (a === "settings") return PAGES[b] && PAGES[b].section === "settings" ? b : "station";
-  if (a === "stations") return "heard";
+  if (a === "stations") {
+    if (b === "call" && rest.length) {
+      try { openCall = decodeURIComponent(rest.join("/")).toUpperCase(); } catch (e) { return "around"; }
+      return "one";
+    }
+    return b === "heard" ? "heard" : b === "hears-you" ? "hears" : "around";
+  }
   if (a === "wifi") return "network";
   return PAGES[a] ? a : "status";
 }
@@ -98,8 +108,10 @@ function show(name) {
   if (p.section === "settings") showSettingsPage(page, from);
   if (page === "messages" && typeof messagesShown === "function") messagesShown();   // (messages.js loads after this file)
   // messages.js keeps its own address for a conversation, so leave that one as it is
-  if (page !== "messages" || !location.hash.startsWith("#messages")) history.replaceState(null, "", `#${p.hash}`);
-  if (from && from !== page) window.scrollTo(0, 0);
+  const hash = page === "one" ? `${p.hash}/${encodeURIComponent(openCall)}` : p.hash;
+  if (page !== "messages" || !location.hash.startsWith("#messages")) history.replaceState(null, "", `#${hash}`);
+  if (from && (from !== page || page === "one")) window.scrollTo(0, 0);
+  if (p.place === "stations" && typeof stationsShown === "function") stationsShown(page);   // (stations.js loads last)
 }
 window.addEventListener("hashchange", () => show(pageFor(location.hash)));
 
@@ -120,7 +132,7 @@ function mark() {
     else a.removeAttribute("aria-current");
   }
   for (const a of document.querySelectorAll("a[data-page]")) {
-    if (a.dataset.page === page) a.setAttribute("aria-current", "page");
+    if (a.dataset.page === (p.menu || page)) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
 }

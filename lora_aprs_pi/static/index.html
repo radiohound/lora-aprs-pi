@@ -25,6 +25,8 @@
   <a id="t-status" class="place" data-place="status" href="#status">Status</a>
   <a id="t-stations" class="place" data-place="stations" href="#stations">Stations <span class="badge heard-n" hidden></span></a>
   <div class="pages" data-of="stations" hidden>
+    <a data-page="around" href="#stations">Around you</a>
+    <a data-page="hears" href="#stations/hears-you">Who hears you</a>
     <a data-page="heard" href="#stations/heard">Packets heard <span class="badge heard-n" hidden></span></a>
   </div>
   <a id="t-messages" class="place" data-place="messages" href="#messages">Messages <span id="msg-badge" class="badge" hidden></span></a>
@@ -45,6 +47,63 @@
 
 <main>
   <nav id="subnav" class="subnav" aria-label="Pages here" hidden></nav>
+
+  <!-- Stations: who is around, who hears you, one station (stations.js) -->
+  <section id="tab-around" class="tab wide" hidden aria-labelledby="h-around">
+    <div class="page-head">
+      <div>
+        <h2 id="h-around" class="page-title">Around you</h2>
+        <p id="around-lede" class="page-lede">&nbsp;</p>
+      </div>
+      <div id="around-period" class="period" role="group" aria-label="How far back">
+        <button type="button" data-period="hour">Last hour</button>
+        <button type="button" data-period="today">Today</button>
+        <button type="button" data-period="all">All</button>
+      </div>
+    </div>
+    <div id="around-list"></div>
+    <p class="foot">Strong: 12 dB or more to spare. Good: 3 to 12. Weak: under 3. VOICE: we have heard it talk.
+      COMPACT: it reads LACF packets.</p>
+  </section>
+
+  <section id="tab-hears" class="tab wide" hidden aria-labelledby="h-hears">
+    <div class="page-head">
+      <div>
+        <h2 id="h-hears" class="page-title">Who hears you</h2>
+        <p id="hears-verdict" class="verdict">&nbsp;</p>
+        <p id="hears-lede" class="page-lede">&nbsp;</p>
+      </div>
+      <button id="hears-beacon" class="primary" type="button">Send a beacon</button>
+    </div>
+    <div class="with-side">
+      <div id="hears-list"></div>
+      <div id="hears-tips"></div>
+    </div>
+    <p class="foot">Strong: 12 dB or more to spare. Good: 3 to 12. Weak: under 3.</p>
+  </section>
+
+  <section id="tab-one" class="tab wide" hidden aria-labelledby="one-call">
+    <p class="crumb"><a href="#stations">Around you</a> <span aria-hidden="true">›</span> <span id="one-crumb"></span></p>
+    <div class="page-head">
+      <div>
+        <h2 id="one-call" class="one-call"></h2>
+        <p id="one-what" class="page-lede"></p>
+      </div>
+      <button id="one-message" class="primary" type="button">Message</button>
+    </div>
+    <p id="one-none" class="empty" hidden></p>
+    <div id="one-body" hidden>
+      <div class="two">
+        <div class="card"><h3>It hears you</h3><div id="one-hears"></div></div>
+        <div class="card"><h3>You hear it</h3><div id="one-youhear"></div></div>
+      </div>
+      <div class="two">
+        <div class="card"><h3>What it can do</h3><table id="one-can" class="facts"></table></div>
+        <div class="card"><h3>How we know</h3><ul id="one-how" class="how"></ul></div>
+      </div>
+      <p class="foot">“Heard”: we saw it do this. “Says”: it announced it. Anything else shows as not known, never as no.</p>
+    </div>
+  </section>
 
   <!-- Status -->
   <section id="tab-status" class="tab" aria-labelledby="h-status">
@@ -656,5 +715,6 @@
 <script src="/app.js"></script>
 <script src="/messages.js"></script>
 <script src="/voice.js"></script>
+<script src="/stations.js"></script>
 </body>
 </html>

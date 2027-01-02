@@ -2,12 +2,16 @@
 
 It "hears" a few made-up stations now and then, and keeps
 what the station transmits in `sent` so tests can check it.
+
+With --simulate (chatty), pretend stations also react: a digipeater repeats
+your beacon, stations acknowledge your messages, and an iGate answers ?APRSSR.
+Tests leave it quiet.
 """
 
 import random
 import time
 
-from . import lacf3
+from . import aprs, digi, frames, lacf3
 from .sx126x import airtime_s
 
 PLAIN = b"<\xff\x01"
@@ -20,8 +24,17 @@ SAMPLE_PACKETS = [
     b"N0TEST-5>APLRT1:!3658.00N/12140.00W-Base station",
 ]
 
+PRETEND_DIGI = "N0DEMO-1"
+CHATTY_PACKETS = [                     # only with --simulate: the digipeater itself, and a station heard only through it
+    b"N0DEMO-1>APLRG1:!3701.90N/12137.20W#Hill digipeater (pretend)",
+    b"N0TEST-3>APZPGR,N0DEMO-1*:!3702.40N/12131.00W[Heard through the hill",
+]
+ASKED_STATION = "N0DEMO-10"            # the pretend iGate that answers ?APRSSR
+
 
 class SimRadio:
+    chatty = False                     # set by --simulate (see __main__)
+
     def __init__(self, prof=None):
         self.parked = None                  # (MHz, SF) while on a voice channel
         self.settings = None
@@ -30,6 +43,7 @@ class SimRadio:
         self.next_rx = time.monotonic() + 3
         self.busy_for = 0                  # the next this-many channel checks find the channel busy
         self.cad_checks = 0
+        self.replies = []              # (due, frame, rssi, snr), soonest first
 
     def begin(self, settings):
         self.configure(settings)
@@ -41,12 +55,17 @@ class SimRadio:
         pass
 
     def poll(self):
+        if self.replies and time.monotonic() >= self.replies[0][0]:
+            _, frame, rssi, snr = self.replies.pop(0)
+            return (frame, rssi, snr, 120)
         if time.monotonic() < self.next_rx:
             return None
         self.next_rx = time.monotonic() + random.uniform(8, 20)
-        text = random.choice(SAMPLE_PACKETS)
+        text = random.choice(SAMPLE_PACKETS + (CHATTY_PACKETS if self.chatty else []))
         frame = PLAIN + text
-        if lacf3.available() and random.random() < 0.5:    # this test branch: half of the pretend traffic is LACF 3
+        if self.chatty and text is CHATTY_PACKETS[0] and lacf3.available():      # it says what it is
+            frame = lacf3.encode(text, lacf3.cap_pack(2, 0, 7, 1, 0, 22, 1)) or frame
+        elif lacf3.available() and random.random() < 0.5:    # this test branch: half of the pretend traffic is LACF 3
             frame = lacf3.encode(text) or frame
         if random.random() < 0.05:
             return (None, -128.0, -14.5, 0)                # an occasional CRC error
@@ -74,7 +93,41 @@ class SimRadio:
         self.sent_sf = getattr(self, "sent_sf", []) + [int(sf or s["sf"])]
         t = airtime_s(len(payload), int(sf or s["sf"]), float(s["bw_khz"]), int(s["cr"]), int(s["preamble"]))
         self.sent.append(bytes(payload))
+        if self.chatty:
+            self._react(bytes(payload), int(sf or s["sf"]), float(s["bw_khz"]))
         return t
+
+    def _reply(self, delay, frame, rssi, snr):
+        self.replies.append((time.monotonic() + delay, frame, rssi, snr))
+        self.replies.sort(key=lambda r: r[0])
+
+    def _react(self, frame, sf, bw_khz):
+        """What the pretend stations do about a packet we just sent."""
+        got = frames.decode(frame)
+        pkt = aprs.parse(got["text"]) if got.get("text") else None
+        if not pkt or "*" in pkt["path"]:
+            return                                   # not one of our own packets
+        me = pkt["source"]
+        if pkt["type"] == "position":                # the digipeater repeats the beacon, if its path asks for one
+            again, _ = digi.decide(got["text"], PRETEND_DIGI, "fill-in")
+            if again is None:
+                return
+            if got["format"] == "lacf3":
+                report = digi.rxt_tuple(-97, 6.5, 150, 1500, sf, bw_khz)
+                repeat = digi.build_frame(frame, "lacf3", again, PRETEND_DIGI, report)
+            else:
+                repeat = frames.encode(again)
+            if repeat:
+                self._reply(3, repeat, -101.0, 7.25)
+        elif pkt["type"] == "message":
+            to, info = pkt["addressee"].upper(), pkt["info"]
+            text, brace, number = info[11:].partition("{")
+            if text == "?APRSSR" and to == ASKED_STATION:
+                answer = f"{to}>APLRG1::{me:<9}: -108dBm / 3.50dB / 230Hz *ab*"
+                self._reply(4, frames.encode(answer.encode()), -104.0, 5.0)
+            elif brace and to.startswith("N0"):
+                ack = f"{to}>APLRT1::{me:<9}:ack{number.partition('}')[0]}"
+                self._reply(3, frames.encode(ack.encode()), -104.0, 5.0)
 
     def close(self):
         pass

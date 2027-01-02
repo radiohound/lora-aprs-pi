@@ -11,7 +11,7 @@ import threading
 import time
 
 from . import aprs, ax25kiss, ble_tnc, capability, config, digi, frames, hardware, igate, lacf3, messages, mqtt, neighbours, neural, parrot, phonelink, power
-from . import smartbeacon, talk, voice, voicecall
+from . import smartbeacon, stationlog, talk, voice, voicecall
 from . import callctl
 from .sx126x import airtime_s
 from .gps import Gps
@@ -41,6 +41,8 @@ DUTY_AIRTIMES = 8              # never two of our beacons closer than this many 
 FIRST_BEACON_DELAY_S = 60
 RADIO_RETRY_S = 15
 STATUS_AFTER_BEACON_S = 15     # the first status message follows the first beacon by this much
+ASK_ANSWER_S = 180               # an answer to our ?APRSSR this soon after it is kept out of Messages
+ASK_AGAIN_S = 60                 # the same station is not asked again sooner than this
 APRSIS_SOON_S = 20             # after a login or "Send beacon now": the position on APRS-IS this soon
 LISTEN_S = 3.0                # the talk screen counts as open this long after it last said so
 
@@ -54,6 +56,7 @@ class Station:
     def __init__(self, cfg_path, simulate=False):
         self.cfg_path = cfg_path
         self.simulate = simulate
+        self.offline = False                 # True: no APRS-IS or map, whatever is ticked (a pretend radio run by hand)
         self.cfg = config.load(cfg_path)
         self.lock = threading.RLock()
         self.heard = collections.deque(maxlen=200)
@@ -90,6 +93,8 @@ class Station:
         state_dir = os.path.dirname(os.path.abspath(cfg_path))
         self.auto_power = power.AutoPower(self.cfg["radio"]["power_dbm"], os.path.join(state_dir, "power-state.json"))
         self.messenger = messages.Messenger(os.path.join(state_dir, "messages.json"), self._my_call, self._heard_info)
+        self.stationlog = stationlog.StationLog(os.path.join(state_dir, "stations.json"), self._my_call)
+        self.ask_queue = collections.deque(maxlen=4)   # stations the page asked "how do you hear me?"
         self.calls = callctl.CallControl(self)
         self.calls.choose = self.speech_mode
         self.recordings = parrot.Store(os.path.join(state_dir, "recordings"))
@@ -149,6 +154,7 @@ class Station:
             self.voice.stop()
         self._close_radio()
         self.messenger.flush(force=True)
+        self.stationlog.flush(force=True)
 
     def stopping(self):
         return self._stop.is_set()
@@ -179,7 +185,7 @@ class Station:
             ig, call = dict(self.cfg["igate"]), self.cfg["station"]["callsign"]
         self.aprsis = None
         self._announced_logins = 0
-        if ig["enabled"] and call != "N0CALL":
+        if ig["enabled"] and call != "N0CALL" and not self.offline:
             code = ig["passcode"] if ig["passcode"] != "" else igate.passcode(call)
             self.aprsis = igate.AprsIs(ig["server"], ig["port"], call, code)
             # announce the station on APRS-IS soon after (re)connecting, e.g. after a callsign change
@@ -195,7 +201,7 @@ class Station:
         self.mqtt, self.events = None, None
         if old:                                  # closed first: the new one has the same client id
             old.stop(wait_s=2)
-        if mq["enabled"] and call != "N0CALL":
+        if mq["enabled"] and call != "N0CALL" and not self.offline:
             self.events = mqtt.Events(call, rd)
             # the broker lets a station write only under its client id, so the client id is the callsign
             self.mqtt = mqtt.Mqtt(mq["server"], mq["port"], call, mq["username"], mq["password"], mq["topic"])
@@ -622,7 +628,10 @@ class Station:
                         self._status()
                     self._run_digi_jobs()
                     self._heard_tick()
+                if not quiet:
+                    self._ask_tick()
                 self._messages_tick()
+                self.stationlog.flush()
                 if not self.phone_voice.on:
                     self._ble_tick()
                 conn = self.aprsis
@@ -717,6 +726,10 @@ class Station:
                 on = parked[0]
             if abs(on - freq) < 0.02 and self.voice.packet(speech, raw is not None):
                 self.calls.voice_rx(speech, rssi, snr, raw is not None)
+                who = getattr(self.voice, "who", None)      # the call sign in the transmission, once it has said
+                if raw is not None and who:
+                    sf = heard["sf"] if heard else parked[1] if parked else self.cfg["voice"]["sf"]
+                    self.stationlog.voice(who, rssi, snr, sf)
                 return                              # speech, not APRS: not listed, gated or repeated
         if raw is None:
             parked = getattr(self.radio, "parked", None)
@@ -748,7 +761,8 @@ class Station:
                     entry.update(pkt)
                     self._add_distance(entry)
                     self._own_repeat(entry)
-                    self.messenger.on_rx(pkt, rssi, snr)
+                    if not self._note_station(entry):
+                        self.messenger.on_rx(pkt, rssi, snr)
                 self._to_phone(got["text"])
                 self._gate(entry, got["text"])
                 self._cancel_overheard(entry, got["text"])
@@ -803,6 +817,40 @@ class Station:
                                                        entry.get("sf") or rd["sf"], rd["bw_khz"])
                         if level is not None:
                             entry["power_next"] = {"from": before, "to": level}
+
+    def _note_station(self, entry):
+        """Keep what this packet shows for the Stations pages. True when it answers our own ?APRSSR button.
+        A fault here must never stop the packet being gated or repeated."""
+        try:
+            self.stationlog.packet(entry)
+            return self._note_reply(entry)
+        except Exception:
+            log.exception("could not keep the station record")
+            return False
+
+    def _note_reply(self, entry):
+        """A message to us that shows a station heard us: an ack, or an answer to ?APRSSR.
+        True when it answers our own button, and so should not turn up under Messages."""
+        got = messages.parse_info(entry.get("info") or "") if entry.get("type") == "message" else None
+        if not got or got["addressee"] != self.cfg["station"]["callsign"]:
+            return False
+        source = entry["source"]
+        if got["kind"] in ("ack", "rej") or got["aa"]:
+            self.stationlog.acked(source, not stationlog.used_hops(entry.get("path")), got["kind"] != "message")
+        signal = stationlog.signal_answer(got["text"]) if got["kind"] == "message" else None
+        if not signal:
+            return False
+        ours = self.stationlog.asked_recently(source, ASK_ANSWER_S)
+        with self.lock:
+            rd = self.cfg["radio"]
+        self.stationlog.report(source, signal[0], signal[1], entry.get("sf") or rd["sf"], entry.get("bw_khz") or rd["bw_khz"],
+                               "answer", self._antenna_dbm())
+        return ours and got["number"] is None
+
+    def _antenna_dbm(self):
+        with self.lock:
+            prof, rs = config.radio_settings(self.cfg)
+        return hardware.antenna_power(rs["chip_dbm"], prof)
 
     def _gate(self, entry, tnc2):
         """Pass a received packet to APRS-IS when the iGate is on, and note why if not.
@@ -1196,6 +1244,7 @@ class Station:
                             "airtime_ms": round(on_air * 1000), "text": tnc2.decode(), "power_dbm": level}
         self.beacon_note = None
         self._to_phone(tnc2)
+        self.stationlog.beacon_sent(tnc2.decode().partition(":")[2], level if level is not None else self._antenna_dbm())
         self.smart.sent(time.time(), course)
         if retry:
             self.smart.reason = "retry (not heard)"
@@ -1248,6 +1297,32 @@ class Station:
         if item["kind"] == "ack":
             self.calls.ack_sent(item["to"])
         log.info("TX %s, %d bytes, %d ms: %s", item["kind"], len(frame), on_air * 1000, tnc2.decode())
+
+    def _ask_tick(self):
+        """Send a "how do you hear me?" the page asked for: one packet, straight to that station (no digipeater
+        path), as plain APRS, which is all Ricardo's iGates read. No retries."""
+        if not self.ask_queue or self.radio is None:
+            return
+        to = self.ask_queue.popleft()
+        with self.lock:
+            call = self.cfg["station"]["callsign"]
+        if call == "N0CALL":
+            return
+        tnc2 = aprs.build(call, "", messages.build_info(to, "?APRSSR"))
+        frame = frames.encode(tnc2)
+        extra = self._radio_for(to)
+        if "freq_mhz" not in extra and not self._channel_free():
+            log.info("question not sent: channel busy for %d s", CAD_MAX_WAIT_S)
+            return
+        on_air = self.radio.transmit(frame, **extra)
+        self.stationlog.asked(to)
+        if self.events:
+            self._feed("tx", self.events.tx(frame, **extra))
+        with self.lock:
+            self.counts["tx"] += 1
+        self._remember({"dir": "tx", "format": "standard", "bytes": len(frame), "text": tnc2.decode(), "error": None,
+                        "source": call, "airtime_ms": round(on_air * 1000), "type": "message", "comment": "?APRSSR", "addressee": to})
+        log.info("TX question to %s, %d ms", to, on_air * 1000)
 
     def _radio_for(self, call):
         """On a multi-SF receiver we send to a station on the SF (and channel) it was last heard on, as a
@@ -1389,6 +1464,61 @@ class Station:
         return {}
 
     # ---- for the web page ----
+
+    def _station_context(self):
+        with self.lock:
+            rd = self.cfg["radio"]
+            radio = {"sf": rd["sf"], "bw_khz": rd["bw_khz"], "cr": rd["cr"]}
+            here = self._our_position()
+        return here, radio
+
+    def stations_view(self, period):
+        now = time.time()
+        if period == "today":
+            t = time.localtime(now)
+            since = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+        else:
+            period = "all" if period == "all" else "hour"
+            since = 0 if period == "all" else now - 3600
+        here, radio = self._station_context()
+        return {"now": now, "period": period, "stations": self.stationlog.view(since, here, radio)}
+
+    def station_view(self, call):
+        here, radio = self._station_context()
+        return self.stationlog.detail(call, here, radio)
+
+    def hears_us_view(self):
+        here, radio = self._station_context()
+        out = self.stationlog.hears_us(here, radio)
+        with self.lock:
+            auto = self.cfg["beacon"]["auto_reduce_power"]
+            enabled = self.cfg["beacon"]["enabled"]
+            wanted = self.cfg["radio"]["power_dbm"]
+            digi_on = self.cfg["digi"]["mode"] != "off"
+            prof = config.radio_settings(self.cfg)[0]
+        lowest = max(power.FLOOR_DBM, hardware.antenna_power(hardware.CHIP_MIN_DBM, prof))
+        out["advice"] = self.stationlog.advice(radio, wanted, lowest, radio["cr"])
+        if auto or digi_on:                        # auto reduced power does this itself; a digipeater's reach should not shrink
+            out["advice"]["power"] = None
+        out.update(now=time.time(), auto_power=auto, beacon_on=enabled)
+        return out
+
+    def ask_signal(self, call):
+        """Queue one ?APRSSR to a station. None, or why not."""
+        call = (call or "").strip().upper()
+        view = self.station_view(call)
+        if not view or not view["askable"]:
+            return "That station can't be asked: only Ricardo's iGates and digipeaters answer, and only ones heard directly."
+        if self.cfg["station"]["callsign"] == "N0CALL":
+            return "Set your callsign first."
+        if self.radio_state != "ok":
+            return "The radio is not running."
+        if self.calls.state() != voicecall.IDLE:
+            return "Not during a voice call."
+        if call in self.ask_queue or self.stationlog.asked_recently(call, ASK_AGAIN_S):
+            return "Asked a moment ago: give it a minute."
+        self.ask_queue.append(call)
+        return None
 
     def heard_since(self, since_id=0):
         with self.lock:

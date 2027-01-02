@@ -156,7 +156,7 @@ above the page.
 | Place | What it shows |
 |---|---|
 | Status | Whether the radio is listening; the noise floor; radio settings; the power in use; APRS-IS login; MQTT; digipeater mode; the GPS, step by step (connected, receiving, position); packet counts, including damaged ones; and the next beacon and status message. **Send beacon now** sends one straight away, and the station's position to APRS-IS. |
-| Stations | **Packets heard**: every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
+| Stations | **Around you**, **Who hears you** and a page for each station (see [Stations](#stations)). **Packets heard**: every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
 | Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on Messages counts what you haven't read. **Calls** appears here once voice is turned on. |
 | Settings | Six pages. **Station**: callsign, symbol (with its picture), comment, status message, position and GPS (the serial devices found on the Pi are offered as buttons). **Radio**: board, module, frequency, speed and power. **Beacon**: how often, path, format, auto reduced power and Smart Beaconing. **Relay and internet**: digipeater, iGate and MQTT. **Phone and voice**: Bluetooth TNC and Voice over LoRa. **Network**: join a WiFi network, the hotspot and the settings password. |
 
@@ -178,6 +178,30 @@ and position (no fix yet with the satellites in view, a rough 2D fix, or a good 
 the satellites used and HDOP).
 
 <img src="phone.png" alt="The station's Status page on a phone" width="300">
+
+## Stations
+
+The station keeps what it has learned about each other station, in `stations.json` beside the
+settings, so a restart does not forget it (written at most once a minute; a station not heard of
+for 30 days is dropped, and at most 500 are kept).
+
+- **Around you**: grouped into those you hear and that hear you, those that hear you only, those
+  you hear (whether they hear you is not known) and those heard only through a digipeater. Last
+  hour, today or all. Signal is **Strong** with 12 dB or more above what the receiver needs,
+  **Good** from 3 to 12, **Weak** under 3.
+- **Who hears you**: who repeated or answered you, how strongly where a station has said, and in
+  how many of your last 12 beacons. "At least" because a station that did not repeat a beacon may
+  still have heard it. From the strengths reported, a tip on whether less power would do (not
+  shown on a digipeater, or with auto reduced power on) and on the coding rate.
+- **One station** (click it): both directions, what it can do, and how each thing is known:
+  **heard** (seen doing it) or **says** (it announced it). Anything else is "not known", never "no".
+
+What counts as a station hearing you: it repeated your packet as the first digipeater, it
+acknowledged your message with no digipeater in between, a LACF 3 digipeater reported your
+beacon's strength, the other end of a voice call said how it hears you, or it answered
+`?APRSSR`. That question is sent only when you press **Ask how it hears you** (offered for
+stations running Ricardo's iGate firmware): one short packet, no retries. The answer does not
+show under Messages.
 
 ## Messages
 
@@ -469,7 +493,7 @@ what compression saved can be measured (not for RFONLY or NOGATE paths).
 
 When a digipeater repeats this station's beacon and the station hears the
 repeat, **Packets heard** marks it **Your beacon, via** the digipeater, with how
-well you heard the repeat.
+well you heard the repeat. **Stations → Who hears you** gathers this per station.
 
 ## Transmit power
 
@@ -580,6 +604,10 @@ make test       # runs all the tests
 make run        # a pretend radio at http://localhost:8080
 ```
 
+With the pretend radio a few made-up stations are heard now and then, a pretend digipeater
+repeats your beacon, and a pretend iGate (N0DEMO-10) answers **Ask how it hears you**.
+Run this way it never connects to APRS-IS or the map, so nothing made up gets out.
+
 ## Files
 
 | Path | What it is |
@@ -598,6 +626,7 @@ make run        # a pretend radio at http://localhost:8080
 | `lora_aprs_pi/messages.py` | APRS messages: conversations, acks, retries, group text, bulletins, delete and undo |
 | `lora_aprs_pi/emoticons.py` | ASCII emoticons the page draws as icons |
 | `lora_aprs_pi/station.py` | The station: radio loop, heard list, beacons |
+| `lora_aprs_pi/stationlog.py` | What is known about each other station, and the Stations pages' data |
 | `lora_aprs_pi/igate.py` | APRS-IS connection, passcode, gating rules |
 | `lora_aprs_pi/static/symbols/` | The APRS symbol pictures shown in Settings: the [aprs.fi set by OH7LZB](https://github.com/hessu/aprs-symbols), under its own terms (see the README there) |
 | `lora_aprs_pi/mqtt.py` | The map feed: event lines and a small MQTT client |
@@ -609,6 +638,7 @@ make run        # a pretend radio at http://localhost:8080
 | `lora_aprs_pi/gps.py` | Optional NMEA GPS on a serial port |
 | `/etc/lora-aprs-pi/config.json` | Your settings, on the Pi |
 | `/etc/lora-aprs-pi/messages.json` | Your messages, groups and quick replies |
+| `/etc/lora-aprs-pi/stations.json` | The stations heard, for the Stations pages |
 
 Logs: `journalctl -u lora-aprs-pi -f`
 
