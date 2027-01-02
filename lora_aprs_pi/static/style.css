@@ -485,6 +485,17 @@ a.key:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .last li > :last-child { text-align: right; }
 .psig { white-space: nowrap; }
 #p-last-none { margin: 8px 0 0; }
+/* in a narrow box (a window only just wide enough for two columns) the call sign gets a line with
+   nothing beside it but the age, so the signal cannot be printed over it */
+.last { container-type: inline-size; }
+@container (max-width: 265px) {
+  .last li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "call age" "what signal"; row-gap: 2px; }
+  .last li > div { display: contents; }
+  .last li > div > :first-child { grid-area: call; justify-self: start; }
+  .last li > div > :last-child { grid-area: what; }
+  .last li > .psig { grid-area: signal; justify-self: end; }
+  .last li > :last-child { grid-area: age; }
+}
 #p-details { margin-top: 12px; }
 #p-details > summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
 
