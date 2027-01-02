@@ -214,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/compare":
                 return self._json(st.compare_view())
             if url.path == "/api/hears-you":
-                return self._json(st.hears_us_view())
+                return self._json(st.hears_us_view(q.get("map", [""])[0] == "1"))
             if url.path == "/api/settings":
                 settings = st.settings()
                 call = settings["station"]["callsign"]
@@ -311,6 +311,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/compare/ask":
                 asked, why = self.station.ask_all()
                 return self._json({"asked": asked} if asked else {"error": why}, 200 if asked else 409)
+            if url.path == "/api/station/power":
+                why = self.station.set_station_power(body.get("call"), body.get("dbm"))
+                return self._json({"ok": True} if why is None else {"error": why}, 200 if why is None else 422)
             if url.path == "/api/station/ask":
                 why = self.station.ask_signal(str(body.get("call", "")))
                 return self._json({"ok": True} if why is None else {"error": why}, 200 if why is None else 409)

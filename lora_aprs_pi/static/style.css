@@ -721,6 +721,12 @@ svg.chart .span { stroke: var(--muted); stroke-width: 3; }
 .grade { border: 1px solid var(--line); border-radius: 99px; padding: 1px 10px; font-size: 0.75rem; font-weight: 800;
   letter-spacing: 0.04em; white-space: nowrap; }
 .grade.warn { border-color: var(--tx); color: var(--tx); } .grade.fine { border-color: var(--listen); color: var(--listen); }
+.power-pick { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 0.875rem; }
+.power-pick select { display: inline-block; width: auto; margin: 0; padding: 6px 8px; font-size: 0.875rem;
+  background: var(--paper); }
+#compare-only { margin-top: 14px; }
+#compare-only p { margin: 4px 0 0; }
+.list tr.row.still { cursor: default; }
 @media (min-width: 1000px) {
   .way { grid-template-columns: minmax(0, 34rem) minmax(0, 1fr); }
   .cmp { grid-template-columns: repeat(2, minmax(0, 1fr)); }

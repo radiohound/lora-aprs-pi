@@ -257,20 +257,59 @@ function dumbbell(them, you, lo, hi) {
   return s;
 }
 
+const POWERS = [10, 14, 17, 20, 22, 27, 30, 33];       // dBm, what radios here are commonly set to
+
+// The user's word for what a station sends with: no verdict without it.
+function powerPick(call, dbm) {
+  const label = el("label", "power-pick", "Its power"), s = el("select"), now = dbm === null ? "" : String(dbm);
+  const values = ["", ...POWERS.map(String)];
+  if (!values.includes(now)) values.push(now);
+  for (const v of values) {
+    const o = el("option", "", v === "" ? "not set" : `${v} dBm`);
+    o.value = v;
+    if (v === now) o.setAttribute("selected", "");       // as an attribute, so that put() sees a change
+    s.append(o);
+  }
+  s.addEventListener("change", async () => {
+    s.blur();                                             // the page may redraw again
+    try { await api("/api/station/power", { call, dbm: s.value === "" ? null : Number(s.value) }); }
+    catch (e) { s.value = now; alert(e.message); }
+    stationsRefresh();
+  });
+  label.append(s);
+  return label;
+}
+
+const fewPackets = (n) => n && n < 5 ? `, ${n} ${n === 1 ? "packet" : "packets"} only` : "";
+
 function compareCard(r, lo, hi) {
   const [word, cls] = GRADES[r.verdict];
   const chip = el("span", `grade ${cls}`, r.verdict === "noise" ? `NOISE ${r.noise > 0 ? "HERE" : "THERE"}` : word);
   const head = box("card-head", callLink(r.call), chip);
-  return box("card", head, dumbbell(r.them, r.you, lo, hi), el("p", "", r.text));
+  const from = el("p", "muted small",
+    `TX: ${saidBy(r.source)}, ${mapDay(r.them_t)}${fewPackets(r.n)}. RX: your radio, ${mapDay(r.you_t)}.`);
+  return box("card", head, dumbbell(r.them, r.you, lo, hi), el("p", "", r.text), from, powerPick(r.call, r.their_dbm));
 }
 
 function renderCompare(d) {
+  const open = document.activeElement;                     // a list being picked from must not be swapped away
+  if (open && open.tagName === "SELECT" && $("#compare-list").contains(open)) return;
   const values = d.stations.flatMap((r) => [r.them, r.you]);
   const lo = Math.min(-130, ...values), hi = Math.max(-60, ...values);      // one scale for all, so cards compare
   put($("#compare-list"), ...d.stations.map((r) => compareCard(r, lo, hi)));
+  const only = $("#compare-only");                          // they hear you: nothing to set beside it
+  only.hidden = !d.heard_only.length;
+  put(only, el("h3", "", "They hear you, you have not heard them"), ...d.heard_only.map((r) => {
+    const p = el("p", "");
+    p.append(el("b", "", r.call), ` ${r.rssi} dBm, SNR ${Math.round(r.snr)} `,
+      el("span", "muted small", `${saidBy(r.source)}, ${mapDay(r.t)}${fewPackets(r.n)}`));
+    return p;
+  }));
   const none = $("#compare-none");
   none.hidden = d.stations.length > 0;
-  none.textContent = "No station has told you how it hears you in the last day. Ricardo's iGates answer when asked.";
+  none.textContent = "Nothing to compare yet: no station you have heard has said how it hears you, and the public map "
+    + "has no such report from the last week. Ricardo's iGates answer when asked."
+    + (d.map ? "" : " The public map can't be read just now.");
   const more = $("#compare-more");
   more.hidden = !d.one_way;
   more.textContent = `${d.one_way} more ${d.one_way === 1 ? "is" : "are"} one way only: no report from ${d.one_way === 1 ? "it" : "them"} yet.`;
