@@ -316,6 +316,7 @@ $("#beacon-now").addEventListener("click", async () => {
   const btn = $("#beacon-now");
   btn.disabled = true;
   try { await api("/api/beacon", {}); } catch (e) { alert(e.message); }
+  setTimeout(poll, 300);                                   // soon enough to catch the TX lamp lighting
   setTimeout(() => { btn.disabled = false; poll(); }, 1500);
 });
 

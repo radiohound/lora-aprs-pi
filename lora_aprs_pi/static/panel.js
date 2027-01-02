@@ -4,7 +4,7 @@
 // set as text. Uses age(), callLink(), put(), whereText() and verdict() from stations.js.
 "use strict";
 
-const PANEL = { status: null, voice: null, sent: null, sendingUntil: 0, choosing: "", busy: false, error: "", callError: "" };
+const PANEL = { status: null, voice: null, choosing: "", busy: false, error: "", callError: "" };
 const METER_FLOOR = -130, METER_STEP = 4;          // the meter's 20 segments run from -130 to -50 dBm
 const DIGI_NAMES = { off: "Off", "fill-in": "Fill-in", wide: "Wide" };
 const SPEECH = { "2400ec": "2400 EC", neural: "neural 2400", "neural-ec": "neural EC" };
@@ -33,10 +33,10 @@ function panelLamp(id, state, words) {
 
 function panelLamps() {
   const s = PANEL.status, r = s.radio, g = s.gps, talking = !!panelTalking() && PANEL.voice.state === "talking";
-  const sending = talking || (s.beacon.last && Date.now() / 1000 - s.beacon.last.time < 6) || Date.now() / 1000 < PANEL.sendingUntil;
-  panelLamp("#pl-rx", r.state === "error" ? "bad" : r.state !== "ok" ? "warn" : talking ? "" : "on",
-    r.state === "ok" ? "Receiver: listening" : r.state === "error" ? "Receiver: radio problem" : "Receiver: starting");
-  panelLamp("#pl-tx", sending ? "warn" : "", sending ? "Transmitting" : "Not transmitting");
+  const sending = talking || r.tx;                          // green while listening, orange when something comes in, red on TX
+  panelLamp("#pl-rx", r.state === "error" ? "bad" : r.state !== "ok" ? "warn" : talking ? "" : r.rx ? "got" : "on",
+    r.state === "error" ? "Receiver: radio problem" : r.state !== "ok" ? "Receiver: starting" : r.rx ? "Receiver: just heard something" : "Receiver: listening");
+  panelLamp("#pl-tx", sending ? "sending" : "", sending ? "Transmitting" : "Not transmitting");
   panelLamp("#pl-gps", !g ? "" : g.state === "good fix" ? "on" : g.state === "no fix" || g.state === "rough fix" ? "warn" : "bad",
     `GPS: ${g ? g.state : "none set up"}`);
 }
@@ -244,8 +244,6 @@ function panelDraw() {
 function panelStatus(s) {
   const b = s.beacon, c = s.counts, now = Date.now() / 1000;
   PANEL.status = s;
-  if (PANEL.sent !== null && c.tx > PANEL.sent) PANEL.sendingUntil = now + 4;      // a repeat or a message lights TX too
-  PANEL.sent = c.tx;
   $("#p-next").textContent = b.last && now - b.last.time < 6 ? `Sent a beacon, ${b.last.airtime_ms} ms on air`
     : b.enabled ? `Beacon in ${inMinutes(b.next_in_s)}` : "Automatic beacons off";
   const talk = $("#p-talk");                        // no sign of voice until it is chosen in Settings

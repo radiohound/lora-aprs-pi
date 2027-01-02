@@ -440,6 +440,8 @@ body[data-page="status"] .lamp:not([data-state="error"]) { display: none; }     
 .plamp.warn { color: #0B120F; background: var(--tx); border-color: var(--tx); }
 .plamp.bad { color: #0B120F; background: var(--fault); border-color: var(--fault); }
 .plamp.bad::after { content: "!"; margin-left: 2px; }
+.plamp.got { color: #0B120F; background: var(--tx); border-color: var(--tx); box-shadow: 0 0 8px var(--tx); }            /* RX: something came in */
+.plamp.sending { color: #0B120F; background: var(--fault); border-color: var(--fault); box-shadow: 0 0 8px var(--fault); }  /* TX */
 .freq { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 12px; margin: 10px 0 2px; }
 .freq b { font-size: clamp(2.5rem, 11.5vw, 4.25rem); font-weight: 600; line-height: 1; letter-spacing: -0.03em; color: var(--listen); }
 .freq small { font-size: 0.875rem; font-weight: 600; color: var(--listen); margin-left: 6px; }

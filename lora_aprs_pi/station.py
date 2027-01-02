@@ -43,6 +43,7 @@ RADIO_RETRY_S = 15
 STATUS_AFTER_BEACON_S = 15     # the first status message follows the first beacon by this much
 ASK_ANSWER_S = 180               # an answer to our ?APRSSR this soon after it is kept out of Messages
 ASK_AGAIN_S = 60                 # the same station is not asked again sooner than this
+LAMP_S = 3                       # the front panel's TX and RX lamps stay lit this long (the page asks every 2 s)
 APRSIS_SOON_S = 20             # after a login or "Send beacon now": the position on APRS-IS this soon
 LISTEN_S = 3.0                # the talk screen counts as open this long after it last said so
 
@@ -112,6 +113,8 @@ class Station:
         self.voice = None                    # plays LoRa Voice when config voice.play is set
         self.talker = None                   # the transmission the talk button is holding open
         self._talk_number = 0
+        self.on_air = False                  # a transmission is going out now
+        self.tx_at = self.rx_at = None       # when the last one ended, and when something last came in (the lamps)
         self.ble = None                      # Bluetooth LE TNC for a phone app, when ticked
         self.phone_voice = phonelink.PhoneVoice()
         self.ble_limit = ax25kiss.SendLimiter()
@@ -371,6 +374,22 @@ class Station:
             self.status_due = now + mqtt.STATUS_EVERY_S
             self._feed("status", events.status())
 
+    def _watch_transmit(self, radio):
+        """Every transmission goes through radio.transmit: note when, for the front panel's TX lamp."""
+        send = radio.transmit
+
+        def transmit(*args, **kwargs):
+            self.on_air = True
+            try:
+                return send(*args, **kwargs)
+            finally:
+                self.on_air, self.tx_at = False, time.monotonic()
+        radio.transmit = transmit
+
+    @staticmethod
+    def _lit(at):
+        return at is not None and time.monotonic() - at < LAMP_S
+
     def _open_radio(self):
         with self.lock:
             prof, settings = config.radio_settings(self.cfg)
@@ -386,6 +405,7 @@ class Station:
         else:
             from .sx126x import SX126x
             radio = SX126x(prof)
+        self._watch_transmit(radio)
         call = self.calls.params()
         if call:
             config.listen_also(settings, call.mhz)
@@ -703,6 +723,7 @@ class Station:
     def _received(self, raw, rssi, snr, freq_offset=None, heard=None):
         """heard: what a multi-SF receiver (the SX1302) reports about how the packet came in -
         its SF, bandwidth, coding rate and channel - when that can differ from the settings."""
+        self.rx_at = time.monotonic()
         speech = raw
         if raw is None:                             # a damaged 2400 EC packet can be repaired
             speech = heard.get("damaged") if heard else getattr(self.radio, "damaged", None)
@@ -733,6 +754,8 @@ class Station:
                 self.calls.broken(rssi, snr)
         received_at = time.monotonic()
         entry = {"dir": "rx", "rssi": rssi, "snr": snr}
+        if freq_offset is not None:
+            entry["freq_err_hz"] = freq_offset
         if heard:
             entry.update(sf=heard["sf"], bw_khz=heard["bw_khz"], freq_mhz=round(heard["freq_mhz"], 4))
             channel = config.channel_number(self.cfg["radio"], heard["freq_mhz"])
@@ -1572,6 +1595,7 @@ class Station:
                 "callsign": cfg["station"]["callsign"],
                 "radio": {
                     "state": self.radio_state, "error": self.radio_error,
+                    "tx": self.on_air or self._lit(self.tx_at), "rx": self._lit(self.rx_at),
                     "board": prof["label"], "profile": cfg["radio"]["profile"], "freq_mhz": rs["freq_mhz"], "sf": rs["sf"],
                     "bw_khz": rs["bw_khz"], "cr": rs["cr"], "chip_dbm": rs["chip_dbm"],
                     "antenna_dbm": hardware.antenna_power(rs["chip_dbm"], prof),

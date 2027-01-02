@@ -166,7 +166,8 @@ changed, together with a count of the changes and **Undo**. It covers all the Se
 
 ### The front panel
 
-- **Display:** the frequency, speed and power; lamps for receiving, transmitting and GPS; a signal
+- **Display:** the frequency, speed and power; lamps for receiving (green while listening, orange
+  when something comes in), transmitting (red) and GPS; a signal
   meter for the last packet heard straight from its sender (the radio is not read between
   packets); whether you are getting out; when the next beacon goes. A line appears for anything
   that needs you: a radio problem, an APRS-IS or MQTT failure, a Bluetooth passkey, a high noise
