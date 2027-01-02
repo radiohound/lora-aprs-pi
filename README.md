@@ -402,8 +402,8 @@ and an internet connection, so it stays quiet while the Pi is on its own hotspot
   frame sent; and a status line each minute (uptime, noise floor, counts). The lines are laid
   out as the ESP32 iGate's are, so the map treats both alike.
 - **What it never sends**: messages (acks, remote commands and bulletins included), though
-  they are counted in the status line; your settings, passwords or WiFi details; packets with
-  RFONLY or NOGATE anywhere in the path; and the bytes of damaged frames.
+  they are counted in the status line; voice packets, heard or sent; your settings, passwords or
+  WiFi details; packets with RFONLY or NOGATE anywhere in the path; and the bytes of damaged frames.
 - **Please note**: the connection is not encrypted, and the login is shared and public.
   Untick the box to stop at any time. Status → MQTT shows whether it is connected and how
   many messages have gone.

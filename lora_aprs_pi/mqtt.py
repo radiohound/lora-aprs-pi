@@ -8,6 +8,9 @@ collector and the map read both alike:
   lora-aprs/<callsign>/tx       each frame sent (class and size, not the text)
   lora-aprs/<callsign>/status   once a minute: uptime, noise floor, counts by frame type
 
+Voice packets (recognised by their format, on any channel) are never recorded, heard
+or sent. Other frames that cannot be read are still reported.
+
 Packets with RFONLY or NOGATE anywhere in the header are counted but never
 sent, and neither are the bytes of a damaged (CRC error) frame, since a damaged
 private packet could no longer be recognised as private.
@@ -32,6 +35,8 @@ import socket
 import struct
 import threading
 import time
+
+from . import voice
 
 log = logging.getLogger("mqtt")
 
@@ -150,6 +155,8 @@ class Events:
                           frame={"class": "unknown", "air_bytes": 0, "plain_bytes": 0, "outcome": "crc_error"},
                           packet=None)
             return ev
+        if text is None and voice.is_voice(raw):
+            return None                              # voice is never recorded or counted
         cls = classify(raw)
         if text is None:
             self.parse_failed += 1
