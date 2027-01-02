@@ -10,7 +10,7 @@ import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, capability, config, digi, frames, hardware, igate, lacf3, mapfeed, messages, mqtt, neighbours, neural, parrot, phonelink, power
+from . import aprs, ax25kiss, ble_tnc, capability, config, digi, frames, hardware, igate, lacf3, mapfeed, maps, messages, mqtt, neighbours, neural, parrot, phonelink, power
 from . import smartbeacon, stationlog, talk, voice, voicecall
 from . import channel as channellog
 from . import callctl
@@ -44,6 +44,7 @@ RADIO_RETRY_S = 15
 STATUS_AFTER_BEACON_S = 15     # the first status message follows the first beacon by this much
 ASK_ANSWER_S = 180               # an answer to our ?APRSSR this soon after it is kept out of Messages
 ASK_AGAIN_S = 60                 # the same station is not asked again sooner than this
+MAP_PERIODS = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
 ASK_GAP_S = 15                   # between two questions, so that the first answer is not talked over
 LAMP_S = 3                       # the front panel's TX and RX lamps stay lit this long (the page asks every 2 s)
 APRSIS_SOON_S = 20             # after a login or "Send beacon now": the position on APRS-IS this soon
@@ -100,7 +101,10 @@ class Station:
                                                 radio_fn=lambda: self.cfg["radio"])
         self.channel = channellog.ChannelLog(os.path.join(state_dir, "channel.json"))
         self._listened_from = None           # since when the radio has been listening, for the channel's figures
-        self.mapfeed = mapfeed.MapFeed(fetch=self._map_data)
+        self.mapfeed = mapfeed.MapFeed(fetch=self._map_data)          # the last day; also "Who it hears", "Way there"
+        self.mapfeeds = {"1h": mapfeed.MapFeed(fetch=lambda: self._map_data("1h")), "24h": self.mapfeed,
+                         "7d": mapfeed.MapFeed(fetch=lambda: self._map_data("7d"))}
+        self.maps = maps.Maps(os.path.join(state_dir, "maps"))         # the map files kept on this Pi
         self.ask_queue = collections.deque(maxlen=4)   # stations the page asked "how do you hear me?"
         self.asked_at = None                 # when the last of them was asked
         self.calls = callctl.CallControl(self)
@@ -164,6 +168,7 @@ class Station:
         if self.voice:
             self.voice.stop()
         self._close_radio()
+        self.maps.cancel()
         self.messenger.flush(force=True)
         self.stationlog.flush(force=True)
         self.channel.flush(force=True)
@@ -1346,7 +1351,8 @@ class Station:
                             "airtime_ms": round(on_air * 1000), "text": tnc2.decode(), "power_dbm": level}
         self.beacon_note = None
         self._to_phone(tnc2)
-        self.stationlog.beacon_sent(tnc2.decode().partition(":")[2], level if level is not None else self._antenna_dbm())
+        self.stationlog.beacon_sent(tnc2.decode().partition(":")[2], level if level is not None else self._antenna_dbm(),
+                                    position=(pos[0], pos[1]))
         self.smart.sent(time.time(), course)
         if retry:
             self.smart.reason = "retry (not heard)"
@@ -1620,13 +1626,37 @@ class Station:
                 asked += 1
         return asked, None if asked else why or "No station can be asked just now."
 
-    def _map_data(self):
-        """The map's data file, for "Who it hears" and "Way there": a made-up one with the pretend radio, and
-        nothing when this station keeps off the internet."""
+    def _map_data(self, period="24h"):
+        """The public map's data file, for the Map pages, "Who it hears" and "Way there": a made-up one with the
+        pretend radio, and nothing when this station keeps off the internet."""
         if self.simulate:
             from .sim_radio import pretend_map
             return pretend_map()
-        return None if self.offline else mapfeed.download()
+        return None if self.offline else mapfeed.download(period)
+
+    # ---- the Map pages ----
+
+    def map_view(self, period, with_links):
+        period = period if period in MAP_PERIODS else "24h"
+        now = time.time()
+        here, radio = self._station_context()
+        feed = self.mapfeeds[period].read() if with_links else None
+        out = self.stationlog.map_view(now - MAP_PERIODS[period], here, radio, feed, with_links, now)
+        out.update(period=period, feed="off" if not with_links else "offline" if feed is None else "ok")
+        return out
+
+    def coverage_view(self, period):
+        period = period if period in MAP_PERIODS else "24h"
+        now = time.time()
+        here = self._station_context()[0]
+        out = self.stationlog.coverage(now - MAP_PERIODS[period], here, self.mapfeeds[period].read(), now)
+        out["period"] = period
+        return out
+
+    def maps_view(self):
+        with self.lock:
+            here = self._our_position()
+        return self.maps.status(here)
 
     def hears_us_view(self):
         here, radio = self._station_context()

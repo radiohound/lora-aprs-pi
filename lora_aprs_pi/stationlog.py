@@ -35,6 +35,8 @@ STRONG_DB, GOOD_DB = 12, 3       # dB above what the receiver needs
 POINT_S = 600                    # one point on a signal chart for each ten minutes
 HISTORY_S = 24 * 3600            # how far back the signal charts and "Who it hears" go
 HEARS_MAX = 40                   # stations one station is known to hear
+TRAIL_S = 7 * 86400              # how long the places our beacons were sent from are kept, for the map
+TRAIL_MAX = 2000                 # and how many of them at most
 ROUTES_MAX = 8                   # ways one station's packets have reached us
 ROUTE_DAYS = 7
 TOLERANCE_DB = 6                 # two radios' readings differ by a few dB: less than this is not a difference
@@ -181,6 +183,7 @@ class StationLog:
         self.lock = threading.RLock()
         self.stations = {}
         self.beacons = []            # ours, oldest first: {"n", "t", "info", "power"}
+        self.trail = []              # where they were sent from: {"n", "t", "lat", "lon", "by": {call: [level, rssi]}}
         self.next_beacon = 1
         self.dirty = False
         self.saved_at = 0.0
@@ -199,12 +202,13 @@ class StationLog:
                 if now - e["last"] < KEEP_S:
                     self.stations[call] = dict(_blank(call, e["last"]), **e)
             self.beacons = data.get("beacons", [])[-BEACONS:]
+            self.trail = [p for p in data.get("trail", []) if now - p["t"] < TRAIL_S][-TRAIL_MAX:]
             self.next_beacon = data.get("next_beacon", 1)
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             log.warning("could not read %s: %s", self.path, exc)
-            self.stations, self.beacons = {}, []
+            self.stations, self.beacons, self.trail = {}, [], []
 
     def flush(self, force=False):
         """Write what changed, at most once a minute: the SD card should not wear for a station list."""
@@ -212,7 +216,7 @@ class StationLog:
             if not self.dirty or (not force and self.clock() - self.saved_at < SAVE_EVERY_S):
                 return
             data = json.dumps({"version": VERSION, "stations": self.stations, "beacons": self.beacons,
-                               "next_beacon": self.next_beacon}, separators=(",", ":"))
+                               "next_beacon": self.next_beacon, "trail": self.trail}, separators=(",", ":"))
             self.dirty, self.saved_at = False, self.clock()
         try:
             with open(self.path + ".tmp", "w", encoding="utf-8") as f:
@@ -392,12 +396,24 @@ class StationLog:
         if beacon and beacon["n"] not in e["got"]:
             oldest = self.beacons[0]["n"]
             e["got"] = [n for n in e["got"] if n >= oldest] + [beacon["n"]]
+        if beacon:
+            point = next((p for p in reversed(self.trail) if p["n"] == beacon["n"]), None)
+            if point is not None:
+                if exact and exact.get("digi", "").upper() == call:
+                    margin = self._margin(e["report"])
+                    point["by"][call] = [0 if margin is None else _level_of(margin), round(exact["rssi"])]
+                else:
+                    point["by"].setdefault(call, [0, None])      # it passed it on, without saying how strong
         what = "beacon" if beacon or pkt.get("type") == "position" else "message" if pkt.get("type") == "message" else "packet"
         e["events"]["repeated"] = {"t": now, "x": what, "exact": bool(exact)}
 
-    def beacon_sent(self, info, power_dbm, now=None):
+    def beacon_sent(self, info, power_dbm, now=None, position=None):
         now = self.clock() if now is None else now
         with self.lock:
+            if position is not None:
+                self.trail = [p for p in self.trail if now - p["t"] < TRAIL_S][-(TRAIL_MAX - 1):]
+                self.trail.append({"n": self.next_beacon, "t": int(now), "lat": round(position[0], 5),
+                                   "lon": round(position[1], 5), "by": {}})
             self.beacons = (self.beacons + [{"n": self.next_beacon, "t": now, "info": info, "power": power_dbm}])[-BEACONS:]
             self.next_beacon += 1
             self.dirty = True
@@ -792,6 +808,132 @@ class StationLog:
         rssi = signal.get("rssi")
         return {"how": how, "rssi": None if rssi is None else round(rssi), "margin": round(margin, 1),
                 "level": _level_of(margin)}
+
+    # ---- the map ----
+
+    def _level_number(self, signal, radio):
+        """3 strong, 2 good, 1 weak, 0 when there are no figures."""
+        margin = self._margin(signal, radio)
+        return 0 if margin is None else _level_of(margin)
+
+    def _links(self, since, me, radio, public):
+        """{(tx, rx): {"level", "n", "t"}}: who heard whom since then, from what we heard and were told and from
+        the logs other stations share (public). Where two say how strong, the better source wins: our own
+        reading, then a shared log, then what a relay or the station said."""
+        out = {}
+
+        def put(tx, rx, level, n, t, source):
+            if tx == rx or not tx or not rx or ("N0CALL" in (tx, rx) and me != "N0CALL"):
+                return
+            link = out.setdefault((tx, rx), {"level": 0, "n": 0, "t": 0, "source": 0})
+            link["n"], link["t"] = max(link["n"], n), max(link["t"], t)
+            if level and source >= link["source"]:
+                link["level"], link["source"] = level, source
+
+        said, logged, measured = 1, 2, 3
+        for call, e in self.stations.items():
+            if call == me:
+                continue
+            direct = e["direct"]
+            if direct and direct["t"] >= since:
+                n = sum(point[2] for point in e["hist"] if point[0] >= since - POINT_S)
+                put(call, me, self._level_number(direct, radio), n or 1, direct["t"], measured)
+            heard = e["heard_us"]
+            if heard and heard["t"] >= since:
+                report = e["report"] if e["report"] and e["report"]["t"] >= since else None
+                n = sum(point[2] for point in e["told"] if point[0] >= since - POINT_S)
+                put(me, call, self._level_number(report, radio), n or 1, heard["t"], said)
+            for other, h in e["hears"].items():
+                if h["t"] < since:
+                    continue
+                n = sum(c for hour, c in h["h"].items() if int(hour) >= int(since // 3600))
+                signal = h["sig"] if h["sig"] and h["sig"]["t"] >= since else None
+                put(other, call, self._level_number(signal, radio), n or 1, h["t"], said)
+        for link in public:
+            if link["t"] < since:
+                continue
+            margin = _link_margin(link)
+            put(link["tx"], link["rx"], 0 if margin is None else _level_of(margin), link["n"] or 1, link["t"], logged)
+        return {key: {"level": v["level"], "n": v["n"], "t": v["t"]} for key, v in out.items()}
+
+    def _through(self, since, me):
+        """{relay: [stations whose packets have all come to us through it since then]}."""
+        out = {}
+        for call, e in self.stations.items():
+            ways = [key for key, route in e["routes"].items() if route["t"] >= since]
+            if call == me or not ways or "" in ways or (e["direct"] and e["direct"]["t"] >= since):
+                continue
+            every = set(ways[0].split(","))
+            for way in ways[1:]:
+                every &= set(way.split(","))
+            for relay in every:
+                out.setdefault(relay, []).append(call)
+        return out
+
+    def _dot(self, call, lat, lon, here, t, what, known, heard=False):
+        """known: we have a page for it. heard: t is when we heard it, not when a link was last reported."""
+        dot = {"call": call, "lat": lat, "lon": lon, "t": t, "what": what, "known": known, "heard": heard,
+               "distance_km": None, "bearing": None}
+        if here:
+            dot["distance_km"] = round(aprs.distance_km(here[0], here[1], lat, lon), 1)
+            dot["bearing"] = round(aprs.bearing_deg(here[0], here[1], lat, lon))
+        return dot
+
+    def map_view(self, since, here, radio, feed, with_links, now=None):
+        """The stations with a place on the map heard since `since`; with_links also who heard whom then, and the
+        places of stations only the public map (feed) knows."""
+        now = self.clock() if now is None else now
+        me = (self.call_fn() or "").upper()
+        feed = feed or {"links": [], "positions": {}, "tracks": {}}
+        with self.lock:
+            dots = {}
+            for call, e in self.stations.items():
+                summary = self._summary(e, since, here, radio) if call != me and e["pos"] else None
+                if summary:
+                    dots[call] = self._dot(call, e["pos"]["lat"], e["pos"]["lon"], here, summary["t"], summary["what"], True, True)
+            links = self._links(since, me, radio, feed["links"]) if with_links else {}
+            through = self._through(since, me) if with_links else {}
+            newest = {}
+            for (tx, rx), link in links.items():
+                for call in (tx, rx):
+                    newest[call] = max(newest.get(call, 0), link["t"])
+            for call, t in newest.items():
+                if call == me or call in dots:
+                    continue
+                e = self.stations.get(call)
+                if e and e["pos"]:
+                    dots[call] = self._dot(call, e["pos"]["lat"], e["pos"]["lon"], here, t, self._what(e), True)
+                elif call in feed["positions"]:
+                    at = feed["positions"][call]
+                    dots[call] = self._dot(call, at[0], at[1], here, t, self._what(e) if e else "Station", bool(e))
+        mine = (here[0], here[1]) if here else feed["positions"].get(me)
+        return {"now": now, "call": me, "me": {"lat": mine[0], "lon": mine[1]} if mine else None,
+                "stations": list(dots.values()), "through": through,
+                "links": [dict(v, tx=tx, rx=rx) for (tx, rx), v in links.items()]}
+
+    def coverage(self, since, here, feed, now=None):
+        """Where our beacons were sent from since `since`, and who is known to have heard each one."""
+        now = self.clock() if now is None else now
+        me = (self.call_fn() or "").upper()
+        with self.lock:
+            points = [dict(p, by={call: list(v) for call, v in p["by"].items()}) for p in self.trail if p["t"] >= since]
+        # a station that shares its log and heard a beacon directly says so on the public map
+        for t, lat, lon, heard in ((feed or {}).get("tracks") or {}).get(me, []):
+            point = next((p for p in points if abs(p["t"] - t) <= 90
+                          and aprs.distance_km(lat, lon, p["lat"], p["lon"]) <= 0.1), None)
+            if point:
+                for call in heard:
+                    if call != me:
+                        point["by"].setdefault(call, [0, None])
+        for p in points:
+            p["by"] = sorted(({"call": call, "level": v[0], "rssi": v[1]} for call, v in p["by"].items()),
+                             key=lambda r: (-r["level"], r["call"]))
+            del p["n"]
+        first = points[0] if points else None
+        return {"now": now, "call": me, "me": {"lat": here[0], "lon": here[1]} if here else None, "points": points,
+                "sent": len(points), "heard": sum(1 for p in points if p["by"]),
+                "one_place": bool(first) and all(aprs.distance_km(first["lat"], first["lon"], p["lat"], p["lon"]) < 0.2
+                                                 for p in points)}
 
     def compare(self, now=None):
         """Every station that said how it hears us, beside how we hear it (the last day)."""

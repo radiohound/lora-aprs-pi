@@ -67,6 +67,9 @@ const PAGES = {
   channel:  { place: "stations", section: "channel",  hash: "stations/channel" },
   heard:    { place: "stations", section: "heard",    hash: "stations/heard" },
   messages: { place: "messages", section: "messages", hash: "messages" },
+  map:      { place: "map",      section: "map",      hash: "map" },
+  coverage: { place: "map",      section: "map",      hash: "map/heard" },
+  offline:  { place: "map",      section: "offline",  hash: "map/offline" },
   calls:    { place: "calls",    section: "voice",    hash: "calls", own: true },      // what the place itself opens
   recordings: { place: "calls",  section: "recordings", hash: "calls/recordings" },
   station:  { place: "settings", section: "settings", hash: "settings/station", title: "Station",
@@ -84,7 +87,7 @@ const PAGES = {
   network:  { place: "settings", section: "settings", hash: "settings/network", title: "Network",
               lede: "How you reach this page." },
 };
-const SECTIONS = ["status", "around", "hears", "one", "compare", "channel", "heard", "messages", "voice", "recordings", "settings"];
+const SECTIONS = ["status", "around", "hears", "one", "compare", "channel", "heard", "map", "offline", "messages", "voice", "recordings", "settings"];
 const STATION_TABS = ["summary", "numbers", "who", "way"];
 let page = null;
 let openCall = "";            // the station the page "one" shows
@@ -103,6 +106,7 @@ function pageFor(hash) {
     return b === "heard" ? "heard" : b === "hears-you" ? "hears" : b === "compare" ? "compare" : b === "channel" ? "channel" : "around";
   }
   if (a === "calls" || a === "voice") return b === "recordings" ? "recordings" : "calls";      // "voice": links made before
+  if (a === "map") return b === "heard" ? "coverage" : b === "offline" ? "offline" : "map";
   if (a === "wifi") return "network";
   return PAGES[a] ? a : "status";
 }
@@ -123,6 +127,7 @@ function show(name) {
   if (from && (from !== page || page === "one")) window.scrollTo(0, 0);
   if (p.place === "stations" && typeof stationsShown === "function") stationsShown(page);   // (stations.js and voice.js load later)
   if (p.place === "calls" && typeof callsShown === "function") callsShown();
+  if (p.place === "map" && typeof mapShown === "function") mapShown(page);      // (map.js loads later too)
   if (page === "status" && typeof panelShown === "function") panelShown();      // (panel.js loads later too)
 }
 window.addEventListener("hashchange", () => show(pageFor(location.hash)));

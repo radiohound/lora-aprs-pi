@@ -157,6 +157,7 @@ above the page.
 |---|---|
 | Front panel | The station drawn as a radio (**Panel** on a phone's tabs; see [The front panel](#the-front-panel)): the frequency, a signal meter, switches for the things you turn on and off, the last stations heard, and calls. |
 | Stations | **Around you**, **Who hears you**, **Compare both ways**, **Channel** and a page for each station (see [Stations](#stations)). **Packets heard**: every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
+| Map | **Who hears whom**, **Where you were heard** and **Offline maps** (see [Map](#map)). |
 | Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on Messages counts what you haven't read. |
 | Calls | Shown once voice is turned on: call a station heard directly, or talk on the voice channel. Under it, **Recordings**: what the range tests kept (see [Voice over LoRa](#voice-over-lora-experimental)). |
 | Settings | Seven pages. **Station**: callsign, symbol (with its picture), comment, status message, position and GPS (the serial devices found on the Pi are offered as buttons). **Radio**: board, module, frequency, speed and power. **Beacon**: how often, path, format, auto reduced power and Smart Beaconing. **Relay and internet**: digipeater, iGate and MQTT. **Phone**: Bluetooth TNC. **Voice**: Voice over LoRa, its channel and headset, incoming calls and range testing. **Network**: join a WiFi network, the hotspot and the settings password. |
@@ -246,9 +247,9 @@ dB to spare is reckoned as for the power tip: from the SNR up to +5 dB, and abov
 stops growing, from the signal strength over the receiver's sensitivity. On strong links it reads
 much higher than the margin on the web map, which uses SNR alone.
 
-**Who it hears** and **Way there** read the public map's data file from `lora-data.aivu.com` while
-one of them is open, at most once a minute. It is a download; nothing about your station is sent
-with it. Without internet they show only what your own radio picked up.
+**Who it hears**, **Way there** and the [Map](#map) pages read the public map's data files from
+`lora-data.aivu.com` while one of them is open, at most once a minute. It is a download; nothing
+about your station is sent with it. Without internet they show only what your own radio picked up.
 
 What counts as a station hearing you: it repeated your packet as the first digipeater, it
 acknowledged your message with no digipeater in between, a LACF 3 digipeater reported your
@@ -256,6 +257,24 @@ beacon's strength, the other end of a voice call said how it hears you, or it an
 `?APRSSR`. That question is sent only when you press **Ask how it hears you** (offered for
 stations running Ricardo's iGate firmware): one short packet, no retries. The answer does not
 show under Messages.
+
+## Map
+
+Three pages, drawn over a map kept on the Pi.
+
+- **Who hears whom:** you and the stations with a known position, heard in the last hour, day or
+  week. **RF links** (off to start with) adds a link for each pair known to have heard each other:
+  Strong (12 dB or more to spare), Good (3 or more) or Weak, thicker for more packets. Tap a
+  station for its figures and for arrows that point to who heard. The links come from your own
+  radio and from the public map, which is not read while RF links are off.
+- **Where you were heard** (**Coverage** on a phone): a dot for each place your beacons were sent
+  from in the last hour, day or week, coloured by the best report of it: Strong, Good, Weak, Heard
+  (no figures) or No report. Tap one for who heard it. With a GPS on a moving station it fills in
+  as you go.
+- **Offline maps:** add a US state or a European country. The Pi works out the size, then downloads
+  the map to street level from `tiles.aivu.com` (California is about 520 MB, Germany 2.5 GB) and
+  always leaves 500 MB of its card free. After that the browser reads the map from the Pi, with no
+  internet. Without a saved map the stations and links are drawn on a plain background.
 
 ## Messages
 
@@ -681,7 +700,8 @@ Run this way it never connects to APRS-IS or the map, so nothing made up gets ou
 | `lora_aprs_pi/emoticons.py` | ASCII emoticons the page draws as icons |
 | `lora_aprs_pi/station.py` | The station: radio loop, heard list, beacons |
 | `lora_aprs_pi/stationlog.py` | What is known about each other station, and the Stations pages' data |
-| `lora_aprs_pi/mapfeed.py` | Who hears whom from the public map, for **Who it hears** and **Way there** |
+| `lora_aprs_pi/mapfeed.py` | Who hears whom from the public map, for the Map pages, **Who it hears** and **Way there** |
+| `lora_aprs_pi/maps.py`, `pmtiles.py`, `regions.json` | The downloaded maps: cutting a state or country out of the large map files, and the outlines |
 | `lora_aprs_pi/igate.py` | APRS-IS connection, passcode, gating rules |
 | `lora_aprs_pi/static/symbols/` | The APRS symbol pictures shown in Settings: the [aprs.fi set by OH7LZB](https://github.com/hessu/aprs-symbols), under its own terms (see the README there) |
 | `lora_aprs_pi/channel.py` | How busy the channel has been: air time by minute and hour |
@@ -696,6 +716,7 @@ Run this way it never connects to APRS-IS or the map, so nothing made up gets ou
 | `/etc/lora-aprs-pi/messages.json` | Your messages, groups and quick replies |
 | `/etc/lora-aprs-pi/stations.json` | The stations heard, for the Stations pages |
 | `/etc/lora-aprs-pi/channel.json` | The air time counted for the Channel page |
+| `/etc/lora-aprs-pi/maps/` | The downloaded maps |
 
 Logs: `journalctl -u lora-aprs-pi -f`
 
@@ -740,3 +761,15 @@ Logs: `journalctl -u lora-aprs-pi -f`
 ## Licence
 
 MIT.
+
+Included with it, under their own licences:
+
+- [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 5.24.2 (BSD 3-clause) and
+  [PMTiles](https://github.com/protomaps/PMTiles) 4.5.0 (BSD 3-clause, with fflate, MIT), in
+  `lora_aprs_pi/static/vendor/`
+- Noto Sans, for the map's labels (SIL Open Font License), in `lora_aprs_pi/static/fonts/`
+- the APRS symbol pictures (see the README beside them)
+
+The state and country outlines are from the US Census Bureau and Natural Earth (public domain).
+Downloaded maps are © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL),
+on the [Protomaps](https://protomaps.com) base map.

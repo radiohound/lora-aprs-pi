@@ -31,6 +31,12 @@
     <a data-page="channel" href="#stations/channel">Channel</a>
     <a data-page="heard" href="#stations/heard">Packets heard <span class="badge heard-n" hidden></span></a>
   </div>
+  <a id="t-map" class="place" data-place="map" href="#map">Map</a>
+  <div class="pages" data-of="map" hidden>
+    <a data-page="map" href="#map">Who hears whom</a>
+    <a data-page="coverage" href="#map/heard"><span class="m-short">Coverage</span><span class="m-long">Where you were heard</span></a>
+    <a data-page="offline" href="#map/offline"><span class="m-short">Offline</span><span class="m-long">Offline maps</span></a>
+  </div>
   <a id="t-messages" class="place" data-place="messages" href="#messages">Messages <span id="msg-badge" class="badge" hidden></span></a>
   <div class="pages" data-of="messages" hidden>
     <a data-page="messages" href="#messages">Conversations</a>
@@ -187,6 +193,71 @@
 
   <!-- Status -->
   <!-- The front panel: the station drawn as a radio (panel.js). The rows under Details are filled by app.js. -->
+  <!-- The map: who hears whom, where you were heard, and the maps kept on the Pi (map.js) -->
+  <section id="tab-map" class="tab wide" hidden aria-labelledby="h-map">
+    <div class="page-head">
+      <div>
+        <h2 id="h-map" class="page-title">Who hears whom</h2>
+        <p id="map-lede" class="page-lede">&nbsp;</p>
+      </div>
+      <div id="map-period" class="period" role="group" aria-label="How far back" hidden>
+        <button type="button" data-period="1h">1 hour</button>
+        <button type="button" data-period="24h">24 hours</button>
+        <button type="button" data-period="7d">7 days</button>
+      </div>
+    </div>
+    <div id="map-box" class="map-box">
+      <div id="map-base" role="img" aria-label="Map of stations. The same stations are listed under Stations."></div>
+      <canvas id="map-over" aria-hidden="true"></canvas>
+      <div id="map-chips" class="map-float map-chips" role="group" aria-label="How far back" hidden>
+        <button type="button" data-period="1h">1 h</button>
+        <button type="button" data-period="24h">24 h</button>
+        <button type="button" data-period="7d">7 d</button>
+      </div>
+      <div class="map-float map-btns">
+        <button type="button" id="map-zoom-in" class="pm" aria-label="Zoom in">+</button>
+        <button type="button" id="map-zoom-out" class="pm" aria-label="Zoom out">−</button>
+        <button type="button" id="map-home" aria-label="Show all stations">◎</button>
+        <button type="button" id="map-links" aria-pressed="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/>
+            <path d="M10.8 7.2 6.2 15.8M13.2 7.2l4.6 8.6M7.8 18h8.4" stroke-dasharray="2.5 2"/>
+          </svg>
+          <small>RF links</small>
+        </button>
+      </div>
+      <div id="map-legend" class="map-float map-legend" hidden></div>
+      <div id="map-card" class="map-float map-card" hidden></div>
+      <div id="map-attr" class="map-attr" hidden>© OpenStreetMap</div>
+    </div>
+  </section>
+
+  <section id="tab-offline" class="tab wide" hidden aria-labelledby="h-offline">
+    <div class="page-head">
+      <div>
+        <h2 id="h-offline" class="page-title">Offline maps</h2>
+        <p class="page-lede">Maps kept on your Pi</p>
+      </div>
+    </div>
+    <div class="areas">
+      <div class="card">
+        <h3>Kept on your Pi</h3>
+        <div id="areas-list"></div>
+        <p id="areas-free" class="muted small"></p>
+      </div>
+      <div id="area-job" class="card" role="status" hidden></div>
+      <div class="card">
+        <h3>Add a state or country</h3>
+        <input id="areas-search" type="search" placeholder="Search" aria-label="Search states and countries" autocomplete="off">
+        <div id="regions-list"></div>
+        <p class="muted small">The US and Europe so far. The Pi needs internet while it downloads.</p>
+      </div>
+      <p class="foot">Download your area once. The map then comes from your Pi, with or without internet, drawn like the saved map on the iPhone.</p>
+      <p class="foot">Map data © OpenStreetMap contributors (ODbL), base map by Protomaps. Label font: Noto Sans (SIL Open Font License).
+        State outlines: US Census. Country outlines: Natural Earth.</p>
+    </div>
+  </section>
+
   <section id="tab-status" class="tab front" aria-labelledby="h-status">
     <h2 id="h-status" class="sr-only">Front panel</h2>
     <div class="front-main">
@@ -906,6 +977,7 @@
 <script src="/stationtabs.js"></script>
 <script src="/channel.js"></script>
 <script src="/panel.js"></script>
+<script src="/map.js"></script>
 <script src="/voice.js"></script>
 </body>
 </html>

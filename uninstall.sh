@@ -15,5 +15,5 @@ if [ "${1:-}" = "--purge" ]; then
   rm -rf /etc/lora-aprs-pi
   echo "Removed, including your settings."
 else
-  echo "Removed. Your settings are still in /etc/lora-aprs-pi (use --purge to delete them)."
+  echo "Removed. Your settings and downloaded maps are still in /etc/lora-aprs-pi (use --purge to delete them)."
 fi

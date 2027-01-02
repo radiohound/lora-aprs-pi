@@ -31,6 +31,11 @@ CHATTY_PACKETS = [                     # only with --simulate: the digipeater it
     b"N0TEST-3>APZPGR,N0DEMO-1*:!3702.40N/12131.00W[Heard through the hill",
 ]
 ASKED_STATION = "N0DEMO-10"            # the pretend iGate that answers ?APRSSR
+PRETEND_PLACES = {                     # where the pretend map has them, as in the packets above
+    "N0DEMO-1": (37.0317, -121.6200), "N0DEMO-10": (37.0100, -121.5687), "N0DEMO-3": (36.9300, -121.4500),
+    "N0TEST-3": (37.0400, -121.5167), "N0TEST-5": (36.9667, -121.6667), "N0TEST-9": (37.1925, -121.4905),
+    "N0TEST-21": (37.1200, -121.7500), "N0TEST-7": (37.0700, -121.5633),
+}
 
 
 def pretend_map(now=None):
@@ -40,6 +45,8 @@ def pretend_map(now=None):
              ("N0TEST-5", PRETEND_DIGI, 3, -112.0, 7.0, 2400), ("N0TEST-21", PRETEND_DIGI, 1, -123.0, -0.5, 7200),
              ("N0TEST-7", ASKED_STATION, 9, -97.0, 20.0, 600), ("N0DEMO-3", PRETEND_DIGI, 31, -108.0, 9.0, 900)]
     return json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"kind": "station", "name": name},
+         "geometry": {"type": "Point", "coordinates": [lon, lat]}} for name, (lat, lon) in PRETEND_PLACES.items()] + [
         {"type": "Feature", "properties": {"kind": "link", "tx": tx, "rx": rx, "n": n, "rssi": rssi, "margin": margin,
                                            "snr": margin - 20, "sf": 12,          # as the real file: margin = SNR - limit
                                            "last": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - ago))}}
