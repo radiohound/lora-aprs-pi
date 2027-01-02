@@ -22,7 +22,7 @@
 <!-- The places, and under the one you are in, its pages. On a narrow screen the places are a bar
      of tabs at the bottom and the pages a row of buttons above the page (app.js fills #subnav). -->
 <nav class="menu" aria-label="Pages">
-  <a id="t-status" class="place" data-place="status" href="#status">Status</a>
+  <a id="t-status" class="place" data-place="status" href="#status"><span class="m-short">Panel</span><span class="m-long">Front panel</span></a>
   <a id="t-stations" class="place" data-place="stations" href="#stations">Stations <span class="badge heard-n" hidden></span></a>
   <div class="pages" data-of="stations" hidden>
     <a data-page="around" href="#stations">Around you</a>
@@ -111,35 +111,98 @@
   </section>
 
   <!-- Status -->
-  <section id="tab-status" class="tab" aria-labelledby="h-status">
-    <h2 id="h-status" class="page-title">Status</h2>
-    <dl class="rows">
-      <div><dt>Radio</dt><dd id="s-radio">–</dd></div>
-      <div><dt>Noise floor</dt><dd id="s-noise">–</dd></div>
-      <div><dt>Board</dt><dd id="s-board">–</dd></div>
-      <div><dt>Power</dt><dd id="s-power">–</dd></div>
-      <div id="s-autopower-row" hidden><dt>Beacon power</dt><dd id="s-autopower">–</dd></div>
-      <div><dt>LACF 3</dt><dd id="s-lacf">–</dd></div>
-      <div><dt>GPS</dt><dd id="s-gps">–</dd></div>
-      <div><dt>APRS-IS</dt><dd id="s-igate">–</dd></div>
-      <div><dt>MQTT</dt><dd id="s-mqtt">–</dd></div>
-      <div><dt>Bluetooth TNC</dt><dd id="s-ble">–</dd></div>
-      <div><dt>Digipeater</dt><dd id="s-digi">–</dd></div>
-      <div><dt>Packets</dt><dd id="s-counts">–</dd></div>
-      <div><dt>Network</dt><dd id="s-net">–</dd></div>
-    </dl>
+  <!-- The front panel: the station drawn as a radio (panel.js). The rows under Details are filled by app.js. -->
+  <section id="tab-status" class="tab front" aria-labelledby="h-status">
+    <h2 id="h-status" class="sr-only">Front panel</h2>
+    <div class="front-main">
+      <div class="lcd">
+        <div class="plamps">
+          <span id="pl-rx" class="plamp" role="img">RX</span>
+          <span id="pl-tx" class="plamp" role="img">TX</span>
+          <span id="pl-gps" class="plamp" role="img">GPS</span>
+        </div>
+        <div class="freq">
+          <div><b id="p-mhz">–</b><small>MHz</small></div>
+          <div class="mode">
+            <button id="p-speed" class="pick" type="button" data-switch="radio" aria-expanded="false" aria-controls="p-choose">–</button>
+            <button id="p-power" class="pick" type="button" data-switch="radio" aria-expanded="false" aria-controls="p-choose">–</button>
+          </div>
+        </div>
+        <div id="p-idle">
+          <div id="p-meter" class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="scale" aria-hidden="true"><span>−130</span><span>−110</span><span>−90</span><span>−70</span><span>−50 dBm</span></div>
+          <div id="p-heard" class="heard-line"></div>
+          <div class="out-line"><div id="p-out"></div><div id="p-next" class="muted"></div></div>
+        </div>
+        <div id="p-call" class="callbox" role="status" hidden></div>
+        <div id="p-warns"></div>
+      </div>
 
-    <details id="s-neighbours-box" hidden>
-      <summary>Stations heard using LACF 3, and what they say they can do</summary>
-      <ul id="s-neighbours"></ul>
-    </details>
+      <div id="p-switches" class="sw" role="group" aria-label="Switches">
+        <button type="button" data-switch="beacon" aria-expanded="false" aria-controls="p-choose"><i aria-hidden="true"></i><b>Beacons</b><span>–</span></button>
+        <button type="button" data-switch="igate" aria-expanded="false" aria-controls="p-choose"><i aria-hidden="true"></i><b>APRS-IS</b><span>–</span></button>
+        <button type="button" data-switch="mqtt" aria-expanded="false" aria-controls="p-choose"><i aria-hidden="true"></i><b>MQTT</b><span>–</span></button>
+        <button type="button" data-switch="digi" aria-expanded="false" aria-controls="p-choose"><i aria-hidden="true"></i><b>Digi</b><span>–</span></button>
+        <button type="button" data-switch="ble" aria-expanded="false" aria-controls="p-choose"><i aria-hidden="true"></i><b>Phone</b><span>–</span></button>
+      </div>
+      <div id="p-choose" class="choose" hidden></div>
 
-    <h2>Beacon</h2>
-    <p id="s-beacon" class="lede">–</p>
-    <p id="s-beacon-note" class="note" hidden></p>
-    <pre id="s-beacon-last" class="raw" hidden></pre>
-    <button id="beacon-now" class="primary" type="button">Send beacon now</button>
-    <p class="fineprint" id="s-version"></p>
+      <div id="p-keys" class="keys">
+        <button id="beacon-now" class="key go" type="button">Beacon</button>
+        <a id="p-talk" class="key" href="#messages">Message</a>
+        <a class="key" href="#stations/hears-you">Who hears</a>
+        <a class="key" href="#stations">Around</a>
+      </div>
+      <div id="p-callkeys" class="keys call" hidden>
+        <button id="p-ptt" class="key go ptt-key" type="button">Hold to talk</button>
+        <button id="p-end" class="key red" type="button">End</button>
+      </div>
+      <p id="s-beacon-note" class="note" hidden></p>
+      <div id="p-counts" class="counts"></div>
+    </div>
+
+    <div class="front-side">
+      <!-- a call asked for, by someone else or by us: a card of its own, so the radio stays as it was -->
+      <div id="p-ring" class="ring" hidden>
+        <div aria-live="assertive"><b id="p-ring-who"></b> <span id="p-ring-what"></span></div>
+        <div id="p-ring-facts" class="facts-line"></div>
+        <div class="keys">
+          <button id="p-answer" class="key go two-wide" type="button">Answer</button>
+          <button id="p-decline" class="key red two-wide" type="button">Decline</button>
+          <button id="p-cancel" class="key red all-wide" type="button">End call</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Last heard</h3><a href="#stations">All ›</a></div>
+        <ul id="p-last" class="last"></ul>
+        <p id="p-last-none" class="muted small">Stations show up here as they are heard.</p>
+      </div>
+      <details id="p-details">
+        <summary>Details: radio, internet, GPS, packets, version</summary>
+        <dl class="rows">
+          <div><dt>Radio</dt><dd id="s-radio">–</dd></div>
+          <div id="s-noise-row"><dt>Noise floor</dt><dd id="s-noise">–</dd></div>
+          <div><dt>Board</dt><dd id="s-board">–</dd></div>
+          <div><dt>Power</dt><dd id="s-power">–</dd></div>
+          <div id="s-autopower-row" hidden><dt>Beacon power</dt><dd id="s-autopower">–</dd></div>
+          <div><dt>Beacon</dt><dd id="s-beacon">–</dd></div>
+          <div><dt>LACF 3</dt><dd id="s-lacf">–</dd></div>
+          <div><dt>GPS</dt><dd id="s-gps">–</dd></div>
+          <div><dt>APRS-IS</dt><dd id="s-igate">–</dd></div>
+          <div><dt>MQTT</dt><dd id="s-mqtt">–</dd></div>
+          <div><dt>Bluetooth TNC</dt><dd id="s-ble">–</dd></div>
+          <div><dt>Digipeater</dt><dd id="s-digi">–</dd></div>
+          <div><dt>Packets</dt><dd id="s-counts">–</dd></div>
+          <div><dt>Network</dt><dd id="s-net">–</dd></div>
+        </dl>
+        <details id="s-neighbours-box" hidden>
+          <summary>Stations heard using LACF 3, and what they say they can do</summary>
+          <ul id="s-neighbours"></ul>
+        </details>
+        <pre id="s-beacon-last" class="raw" hidden></pre>
+        <p class="fineprint" id="s-version"></p>
+      </details>
+    </div>
   </section>
 
   <!-- Calls (voice) -->
@@ -669,7 +732,7 @@
             <summary>How to connect a phone</summary>
             <p class="hint">An app such as aprs.fi, PocketPacket or RadioMail then sees every packet this station hears, and can have its messages sent through it.
               Choose "Bluetooth LE" or "BLE TNC" in the app and pick <b>LoRa APRS Pi</b> (with four digits) in its list. The first time, the phone asks for a
-              passkey, which is shown here on the Status page. Needs the Pi's Bluetooth or a USB Bluetooth 4.0+ adapter.</p>
+              passkey, which is shown here on the front panel. Needs the Pi's Bluetooth or a USB Bluetooth 4.0+ adapter.</p>
           </details>
         </fieldset>
       </div>
@@ -750,6 +813,7 @@
 <script src="/app.js"></script>
 <script src="/messages.js"></script>
 <script src="/stations.js"></script>
+<script src="/panel.js"></script>
 <script src="/voice.js"></script>
 </body>
 </html>

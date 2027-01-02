@@ -105,6 +105,7 @@ function pageFor(hash) {
 function show(name) {
   const from = page;
   page = PAGES[name] ? name : "status";
+  document.body.dataset.page = page;
   const p = PAGES[page];
   for (const s of SECTIONS) $(`#tab-${s}`).hidden = s !== p.section;
   mark();
@@ -117,6 +118,7 @@ function show(name) {
   if (from && (from !== page || page === "one")) window.scrollTo(0, 0);
   if (p.place === "stations" && typeof stationsShown === "function") stationsShown(page);   // (stations.js and voice.js load later)
   if (p.place === "calls" && typeof callsShown === "function") callsShown();
+  if (page === "status" && typeof panelShown === "function") panelShown();      // (panel.js loads later too)
 }
 window.addEventListener("hashchange", () => show(pageFor(location.hash)));
 
@@ -200,6 +202,7 @@ function renderStatus(s) {
 
   $("#s-radio").textContent = r.state === "error" ? r.error : radioText;
   $("#s-radio").className = r.state === "error" ? "bad" : "";
+  $("#s-noise-row").hidden = r.measures_noise === false;
   // What the receiver hears between packets. A MeshAdv E22 board on a quiet site reads about -100 dBm
   // (the hill station does); much higher means something near the antenna is drowning out weak stations.
   const nf = r.noise;
@@ -247,7 +250,7 @@ function renderStatus(s) {
     + (dg.waiting ? `, ${dg.waiting} waiting to go out` : "");
 
   const ig = s.igate;
-  const igText = { off: "iGate is off", "needs a callsign": "Set your callsign to start the iGate",
+  const igText = { off: "iGate is off", "needs a callsign": "Set your callsign to start the iGate", offline: "Not connected in simulate mode",
                    connecting: "Connecting…", error: `Can't reach the server: ${ig.error}` };
   if (ig.state === "connected") {
     $("#s-igate").textContent = ig.verified
@@ -259,7 +262,7 @@ function renderStatus(s) {
     $("#s-igate").className = ig.state === "error" ? "bad" : (ig.state === "off" || ig.state === "needs a callsign") ? "warn" : "";
   }
   const mq = s.mqtt;
-  const mqText = { off: "Off", "needs a callsign": "Set your callsign to start MQTT",
+  const mqText = { off: "Off", "needs a callsign": "Set your callsign to start MQTT", offline: "Not connected in simulate mode",
                    connecting: "Connecting…", error: `Can't reach the server: ${mq.error}` };
   $("#s-mqtt").textContent = mq.state === "connected"
     ? `Connected to ${mq.server}, ${mq.sent} messages sent` : (mqText[mq.state] || mq.state);
@@ -305,6 +308,7 @@ function renderStatus(s) {
   if (b.last) $("#s-beacon-last").textContent =
     `Last sent ${ago(b.last.time)}, ${b.last.bytes} bytes\n${b.last.text}`;
   $("#s-version").textContent = `LoRa APRS Pi ${s.version}, running ${inMinutes(s.uptime_s)}`;
+  if (typeof panelStatus === "function") panelStatus(s);
   needs();
 }
 

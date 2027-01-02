@@ -155,7 +155,7 @@ above the page.
 
 | Place | What it shows |
 |---|---|
-| Status | Whether the radio is listening; the noise floor; radio settings; the power in use; APRS-IS login; MQTT; digipeater mode; the GPS, step by step (connected, receiving, position); packet counts, including damaged ones; and the next beacon and status message. **Send beacon now** sends one straight away, and the station's position to APRS-IS. |
+| Front panel | The station drawn as a radio (**Panel** on a phone's tabs; see [The front panel](#the-front-panel)): the frequency, a signal meter, switches for the things you turn on and off, the last stations heard, and calls. |
 | Stations | **Around you**, **Who hears you** and a page for each station (see [Stations](#stations)). **Packets heard**: every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
 | Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on Messages counts what you haven't read. |
 | Calls | Shown once voice is turned on: call a station heard directly, or talk on the voice channel. Under it, **Recordings**: what the range tests kept (see [Voice over LoRa](#voice-over-lora-experimental)). |
@@ -164,21 +164,40 @@ above the page.
 Settings are saved with the **Save** button that appears at the bottom once something has
 changed, together with a count of the changes and **Undo**. It covers all the Settings pages.
 
-The bar under your callsign is the station's lamp: green while listening, amber
-just after transmitting, red when the radio has a problem (with the reason).
+### The front panel
 
-**Noise floor** is what the receiver hears between packets (seconds when a packet is
+- **Display:** the frequency, speed and power; lamps for receiving, transmitting and GPS; a signal
+  meter for the last packet heard straight from its sender (the radio is not read between
+  packets); whether you are getting out; when the next beacon goes. A line appears for anything
+  that needs you: a radio problem, an APRS-IS or MQTT failure, a Bluetooth passkey, a high noise
+  floor, a GPS that has stopped.
+- **Switches:** Beacons, APRS-IS, MQTT, Digipeater and Phone, and, from the figures on the display,
+  speed (SF7 or SF12) and power. A tap only shows the choices; a second tap makes the change,
+  the same as saving it under Settings.
+- **Keys:** **Beacon** sends one straight away, and the station's position to APRS-IS. **Talk**
+  (**Message** while voice is off), **Who hears** and **Around** open those pages.
+- **Calls:** a call coming in, or one you are making, shows as a card of its own, so the radio
+  stays as it was; **Answer** or **Decline** there. Once connected, the display shows the call
+  and the keys become **Hold to talk** and **End**.
+- **Details:** noise floor, board, power, beacon and status message, GPS step by step, APRS-IS,
+  MQTT, Bluetooth, digipeater, packet counts (damaged ones included), network, and the last
+  beacon sent.
+
+On the other pages the bar under your callsign is the station's lamp: green while listening,
+amber just after transmitting, red when the radio has a problem (with the reason).
+
+**Noise floor** (under Details) is what the receiver hears between packets (seconds when a packet is
 arriving are left out), averaged over the last minute. On a MeshAdv E22 board a quiet
 site reads about −100 dBm: below −97 shows as quiet, −97 to −85 as a little high, above
 −85 as much too high (something near the antenna is drowning out weak stations; see
 Troubleshooting).
 
-**GPS** shows three steps, each ticked, waiting or failed: connected (the serial device
+**GPS** (under Details) shows three steps, each ticked, waiting or failed: connected (the serial device
 opened), receiving (good NMEA sentences arriving, or "garbled: check the baud rate"),
 and position (no fix yet with the satellites in view, a rough 2D fix, or a good fix with
 the satellites used and HDOP).
 
-<img src="phone.png" alt="The station's Status page on a phone" width="300">
+<img src="phone.png" alt="The front panel on a phone" width="300">
 
 ## Stations
 
@@ -263,7 +282,7 @@ program (no code was copied from another implementation).
 
 It needs a GPS and "Use the GPS position"; while on, "Every (minutes)" is not used. Beacons
 from a GPS fix also carry course and speed (`!DDMM.mmN/DDDMM.mmW>090/026…`), so maps show the
-direction of travel. Status → Beacon shows the speed, heading and current rate.
+direction of travel. Front panel → Details → Beacon shows the speed, heading and current rate.
 
 ## iGate (APRS-IS)
 
@@ -272,8 +291,8 @@ Gating to APRS-IS is for licensed amateurs.
 
 - **Passcode:** leave it empty and the station works it out from its own
   callsign, the same way other APRS software does. Enter one only if you want a
-  different one, or -1 for a listen-only login. The Status page says whether the
-  server accepted the login (verified) or not.
+  different one, or -1 for a listen-only login. The front panel says when the
+  server has not accepted the login (verified), and Details says how it went.
 - **What gets gated:** every packet heard, except those with NOGATE, RFONLY,
   TCPIP or TCPXX in the path, general queries (`?APRS?`) and the station's own
   packets. Every copy is gated, duplicates and digipeated copies included: the
@@ -300,12 +319,12 @@ this station hears or beacons, and can have its own messages sent through it. Th
 It is Bluetooth **LE**, not classic Bluetooth: choose "Bluetooth LE" or "BLE TNC" in the app, and the device **LoRa APRS Pi XXXX** (the last four digits of the Pi's address).
 
 - **Hardware:** the Pi's own Bluetooth (Pi 3, 4, 5, Zero W and Zero 2 W have it; a Pi 2 or a Compute Module 3, such as the Nebra Gen 1, does not) or any USB Bluetooth 4.0+ adapter. BlueZ runs it; `install.sh` installs `bluez`, `python3-dbus` and `python3-gi`.
-- **Pairing:** the first time, the phone asks for a 6 digit **passkey**; it is shown on the Status page (and in the journal) for a minute. A phone that has not paired with the passkey cannot write anything (BlueZ enforces this on the characteristic).
+- **Pairing:** the first time, the phone asks for a 6 digit **passkey**; it is shown on the front panel (and in the journal) for a minute. A phone that has not paired with the passkey cannot write anything (BlueZ enforces this on the characteristic).
 - **LAPRS (iPhone, under development):** the [LAPRS app](https://github.com/radiohound/lora-aprs-pager#the-iphone-app-under-development) also uses the Pi for voice, with the phone's microphone and speaker: push to talk on the voice channel, and calls to one station, made and answered in the app. The Pi stays quiet while the app is answering calls.
-- **What the phone may send** (setting): messages from your callsign (the default), any packet from your callsign, or nothing. Whatever the setting, a packet goes on the air only if it has **your callsign** (any SSID) as its source, is not a third-party packet, has no internet path (`TCPIP`, `qA…`, `IGATE`), and fits one LoRa frame. This version does not check that the channel is free first. At most 8 a minute. A refused packet is counted on the Status page with the reason. It goes out as a standard (type 01) frame; it is not repeated by this station's digipeater or gated by its iGate.
+- **What the phone may send** (setting): messages from your callsign (the default), any packet from your callsign, or nothing. Whatever the setting, a packet goes on the air only if it has **your callsign** (any SSID) as its source, is not a third-party packet, has no internet path (`TCPIP`, `qA…`, `IGATE`), and fits one LoRa frame. This version does not check that the channel is free first. At most 8 a minute. A refused packet is counted under Details on the front panel. It goes out as a standard (type 01) frame; it is not repeated by this station's digipeater or gated by its iGate.
 - **Whose callsign:** a message written in the app goes out under the **app's** callsign, not the station's. Giving the app its own SSID keeps replies for the phone apart from replies for the station.
 - **aprs.fi on iPhone:** sending messages in that app is a paid in-app feature; receiving needs nothing. Its "Transmit using" switch must be on TNC, and the app must be open to transmit. Its position beacons (tocall APFII0, path WIDE1-1,WIDE2-1) are refused with the default setting.
-- **Status:** tried on a Raspberry Pi 4 with a RAK2287 and aprs.fi on an iPhone: pairing, heard packets to the phone, messages both ways and reconnecting after a reboot worked. The not-paired notice on the Status page has not yet been run on a Pi. Other Pis, apps and Android are untested.
+- **Status:** tried on a Raspberry Pi 4 with a RAK2287 and aprs.fi on an iPhone: pairing, heard packets to the phone, messages both ways and reconnecting after a reboot worked. The not-paired notice on the page has not yet been run on a Pi. Other Pis, apps and Android are untested.
 
 ## Voice over LoRa (experimental)
 
@@ -449,7 +468,7 @@ and an internet connection, so it stays quiet while the Pi is on its own hotspot
   they are counted in the status line; your settings, passwords or WiFi details; packets with
   RFONLY or NOGATE anywhere in the path; and the bytes of damaged frames.
 - **Please note**: the connection is not encrypted, and the login is shared and public.
-  Untick the box to stop at any time. Status → MQTT shows whether it is connected and how
+  Untick the box to stop at any time. The MQTT switch and Details show whether it is connected and how
   many messages have gone.
 
 ## Digipeater

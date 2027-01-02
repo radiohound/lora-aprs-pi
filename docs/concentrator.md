@@ -347,7 +347,7 @@ To see radio problems, restarts and messages from Semtech's library:
   saved. One that you can't explain means the radio restarted.
 - `hal:` lines are errors and warnings from Semtech's library. The same kind is
   shown at most once a minute. One line does not necessarily mean a fault.
-- **No answer from the radio**, with a different HAT on the Status page: the board has
+- **No answer from the radio**, with a different HAT under Details on the front panel: the board has
   not been changed on the setup page.
 - **No answer from the gateway module:** check that the board is seated, that SPI is
   on (reboot once after installing) and that no packet forwarder is running.

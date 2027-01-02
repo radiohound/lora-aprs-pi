@@ -123,17 +123,20 @@ function renderAround(d) {
 
 // ---------- who hears you ----------
 
+// Whether we are getting out: [kind, headline, sentence] for "Who hears you", then the same in a
+// few words, for the front panel's display.
 function verdict(d) {
-  const last = d.beacon, n = d.stations.filter((r) => r.beacon).length;
+  const last = d.beacon, got = d.stations.filter((r) => r.beacon), n = got.length;
   const recent = [...d.stations, ...d.earlier].filter((r) => d.now - r.t < 3600).sort((a, b) => b.t - a.t)[0];
-  if (n) return ["yes", "Yes, you are getting out", `${n} ${n === 1 ? "station" : "stations"} heard your beacon of ${clock(last.t)}, ${ago(last.t)}`];
-  if (last && d.now - last.t < 60) return ["", "Listening…", `Your beacon of ${clock(last.t)} has just gone out`];
+  if (n) return ["yes", "Yes, you are getting out", `${n} ${n === 1 ? "station" : "stations"} heard your beacon of ${clock(last.t)}, ${ago(last.t)}`,
+    "Getting out", `${got[0].call} ${got[0].tags.includes("repeated you") ? "repeated you" : "heard you"}` + (n > 1 ? `, and ${n - 1} more` : "")];
+  if (last && d.now - last.t < 60) return ["", "Listening…", `Your beacon of ${clock(last.t)} has just gone out`, "Listening…", "your beacon has just gone out"];
   if (recent) return ["yes", "Yes, you have been heard", `${recent.call} heard you ${ago(recent.t)}.`
-    + (last ? ` Nothing yet about your beacon of ${clock(last.t)}.` : "")];
+    + (last ? ` Nothing yet about your beacon of ${clock(last.t)}.` : ""), "Heard", `${recent.call} heard you ${ago(recent.t)}`];
   if (last) return ["", "Not heard yet", `No station has repeated or answered your beacon of ${clock(last.t)}. `
-    + "One may still have heard it: only digipeaters repeat."];
+    + "One may still have heard it: only digipeaters repeat.", "Not heard yet", "no repeat or answer so far"];
   return ["", "Not known yet", (d.beacon_on ? "" : "Automatic beacons are off. ")
-    + "Send a beacon: stations that repeat or answer it show up here."];
+    + "Send a beacon: stations that repeat or answer it show up here.", "Not known yet", "send a beacon to find out"];
 }
 
 const lastOf = (n) => n === 1 ? "Your last beacon" : `Of your last ${n || 12}`;

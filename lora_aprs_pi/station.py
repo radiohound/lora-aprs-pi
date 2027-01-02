@@ -1193,7 +1193,7 @@ class Station:
             self.beacon_due = time.time() + (gap if smart else interval)
         bc, call = cfg["beacon"], cfg["station"]["callsign"]
         if not (bc["enabled"] or manual):
-            self.beacon_note = "Beacon is turned off"
+            self.beacon_note = None           # off on purpose, which the page already says: nothing to report
             return
         if call == "N0CALL":
             self.beacon_note = "Set your callsign before transmitting"
@@ -1576,12 +1576,15 @@ class Station:
                     "bw_khz": rs["bw_khz"], "cr": rs["cr"], "chip_dbm": rs["chip_dbm"],
                     "antenna_dbm": hardware.antenna_power(rs["chip_dbm"], prof),
                     "max_antenna_dbm": hardware.antenna_power(prof["max_chip_dbm"], prof),
+                    # for the front panel's power and speed choices
+                    "set_dbm": cfg["radio"]["power_dbm"], "min_antenna_dbm": hardware.antenna_power(hardware.CHIP_MIN_DBM, prof),
+                    "power_levels": hardware.power_levels(prof), "multi_sf": hardware.is_concentrator(prof),
                     "noise": self._noise_summary(),
                     "measures_noise": getattr(self.radio, "measures_noise", True),
                 },
                 "gps": gps,
                 "beacon": {
-                    "enabled": cfg["beacon"]["enabled"],
+                    "enabled": cfg["beacon"]["enabled"], "interval_min": cfg["beacon"]["interval_min"],
                     "next_in_s": self._next_beacon_in() if cfg["beacon"]["enabled"] else None,
                     "smart": self._smart_status(cfg["beacon"]),
                     "last": self.last_beacon, "note": self.beacon_note,
@@ -1596,12 +1599,12 @@ class Station:
                 "digi": {"mode": cfg["digi"]["mode"], "timing": cfg["digi"]["timing"], "waiting": len(self.digi_jobs)},
                 "igate": dict(self.aprsis.status(), enabled=True) if self.aprsis else {
                     "enabled": cfg["igate"]["enabled"],
-                    "state": "off" if not cfg["igate"]["enabled"] else "needs a callsign"},
+                    "state": "off" if not cfg["igate"]["enabled"] else "offline" if self.offline else "needs a callsign"},
                 "voice": cfg["voice"]["play"],
                 "lacf": {"available": lacf3.available(), "error": lacf3.load_error()},
                 "neighbours": self.neighbours.table(),
                 "ble": self._ble_status(cfg),
                 "mqtt": dict(self.mqtt.status(), enabled=True) if self.mqtt else {
                     "enabled": cfg["mqtt"]["enabled"],
-                    "state": "off" if not cfg["mqtt"]["enabled"] else "needs a callsign"},
+                    "state": "off" if not cfg["mqtt"]["enabled"] else "offline" if self.offline else "needs a callsign"},
             }

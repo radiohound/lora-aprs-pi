@@ -14,7 +14,7 @@ from . import config, gps, hardware, igate, sx1302
 log = logging.getLogger("web")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/messages.js": "messages.js", "/voice.js": "voice.js", "/stations.js": "stations.js",
+FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/messages.js": "messages.js", "/voice.js": "voice.js", "/stations.js": "stations.js", "/panel.js": "panel.js",
          **{f"/symbols/symbols-{n}.png": f"symbols/symbols-{n}.png" for n in range(3)}}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".png": "image/png"}

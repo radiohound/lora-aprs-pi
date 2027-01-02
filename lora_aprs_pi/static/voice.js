@@ -4,13 +4,25 @@
 "use strict";
 
 (() => {
-  const button = $("#v-ptt");
+  const talkKeys = [$("#v-ptt"), $("#p-ptt")];       // the Calls page's button and the front panel's key
+  let button = talkKeys[0];                          // the one being held
   let held = false, id = null, beat = null;
   let idle = "home";            // home | talk: the screen when there is no call
   let data = null, listed = "", said = "";
 
   const modeName = (m) => m === "2400ec" ? "2400 EC" : m === "neural" ? "neural 2400" : m === "neural-ec" ? "neural EC" : m;
-  const post = (path, body) => api(path, body).then(poll).catch((e) => { $("#v-note").textContent = e.message; });
+  const fail = (message) => {
+    $("#v-note").textContent = message;
+    if (typeof panelCallFailed === "function") panelCallFailed(message);
+  };
+  const post = (path, body) => api(path, body).then(poll).catch((e) => fail(e.message));
+
+  function talkKey(key) {                            // what a talk button says and whether it can be held
+    const mine = held && key === button;
+    if (!mine) key.textContent = data.state === "hearing" ? "Listen" : "Hold to talk";
+    key.disabled = !mine && data.state !== "ready";
+    key.classList.toggle("tx", data.state === "talking");
+  }
 
   function view() {
     const c = data.call.state;
@@ -73,9 +85,7 @@
     $("#v-sub").textContent = sub;
     for (const e of [$("#v-who"), $("#v-sub"), $("#v-note")]) e.hidden = v === "home" && e.textContent.trim() === "";
     if (note !== said) { said = note; $("#v-note").textContent = note; }     // an error stays until something new is said
-    if (!held) button.textContent = hearing ? "Listen" : "Hold to talk";
-    button.disabled = !held && data.state !== "ready";
-    button.classList.toggle("tx", talking);
+    talkKey($("#v-ptt"));
     stationRows();
   }
 
@@ -251,8 +261,11 @@
   $("#rec-more").addEventListener("click", () => { everything = true; listRecordings(); });
 
   async function poll() {
-    try { data = await api("/api/voice"); } catch (e) { button.disabled = !held; return; }
-    if (data.call.state === "ringing" && $("#tab-voice").hidden) window.show("calls");     // someone is calling
+    try { data = await api("/api/voice"); } catch (e) { for (const key of talkKeys) key.disabled = !held; return; }
+    // someone is calling: the front panel answers it where it is; any other page gives way to Calls
+    if (data.call.state === "ringing" && $("#tab-voice").hidden && page !== "status") window.show("calls");
+    talkKey($("#p-ptt"));
+    if (typeof panelVoice === "function") panelVoice(data);
     const calling = !$("#tab-voice").hidden;
     if (calling) draw();
     powerLabels();
@@ -270,6 +283,10 @@
   $("#v-decline").addEventListener("click", () => post("/api/voice/decline", {}));
   $("#v-end").addEventListener("click", () => { stop(); post("/api/voice/end", {}); });
   $("#v-other").addEventListener("submit", (e) => { e.preventDefault(); post("/api/voice/call", { to: $("#v-other-call").value }); });
+  $("#p-answer").addEventListener("click", () => post("/api/voice/answer", {}));
+  $("#p-decline").addEventListener("click", () => post("/api/voice/decline", {}));
+  $("#p-end").addEventListener("click", () => { stop(); post("/api/voice/end", {}); });
+  $("#p-cancel").addEventListener("click", () => post("/api/voice/end", {}));
 
   function stop() {
     if (!held) return;
@@ -281,9 +298,10 @@
     id = null;
   }
 
-  async function start() {
-    if (held || button.disabled) return;
+  async function start(key) {
+    if (held || key.disabled) return;
     held = true;
+    button = key;
     button.textContent = "Release to stop";
     try {
       const r = await api("/api/voice/start", {});
@@ -296,20 +314,23 @@
       }, 400);
     } catch (e) {
       stop();
-      $("#v-note").textContent = e.message;
+      fail(e.message);
     }
   }
 
-  button.addEventListener("pointerdown", (e) => { e.preventDefault(); button.setPointerCapture(e.pointerId); start(); });
-  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(name, stop);
-  button.addEventListener("contextmenu", (e) => e.preventDefault());
+  for (const key of talkKeys) {
+    key.addEventListener("pointerdown", (e) => { e.preventDefault(); key.setPointerCapture(e.pointerId); start(key); });
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) key.addEventListener(name, stop);
+    key.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
   window.addEventListener("blur", stop);
   document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
 
   let turn = 0;
-  setInterval(() => {                              // often on the Calls page, now and then elsewhere to notice a call
+  setInterval(() => {              // often on the Calls page and during a call, now and then elsewhere to notice one
     turn += 1;
-    if (!document.hidden && !$("#t-voice").hidden && (!$("#tab-voice").hidden || turn % 4 === 0)) poll();
+    const live = !$("#tab-voice").hidden || (page === "status" && data && data.call.state !== "idle");
+    if (!document.hidden && !$("#t-voice").hidden && (live || turn % 4 === 0)) poll();
   }, 500);
 
   if (PAGES[page].place === "calls") window.callsShown();      // app.js opened the page before this file loaded
