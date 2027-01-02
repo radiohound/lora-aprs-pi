@@ -838,6 +838,21 @@
   </section>
 </main>
 
+<dialog id="pair" aria-label="Pair your phone">
+  <div class="pair-ask">
+    <h2>Pair your phone</h2>
+    <p>Type this number on the phone:</p>
+    <p id="pair-number"></p>
+    <p class="muted small">The phone is pairing with <b id="pair-name"></b>.<br>If you are not pairing a phone, do nothing.</p>
+    <div id="pair-left" aria-hidden="true"><i></i></div>
+  </div>
+  <div class="pair-done">
+    <h2>Phone paired</h2>
+    <p class="pair-tick" aria-hidden="true">✓</p>
+    <p class="muted small">That phone will not need a number again.</p>
+  </div>
+  <button id="pair-close" type="button" class="quiet">Hide</button>
+</dialog>
 <script src="/app.js"></script>
 <script src="/messages.js"></script>
 <script src="/stations.js"></script>

@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import time
 import unittest
 
 from lora_aprs_pi import ax25kiss as ax, ble_tnc
@@ -175,6 +176,30 @@ class TestPairing(unittest.TestCase):
         self.assertTrue(ble_tnc.has_unpaired(objects(Connected=True, Paired=False)))
         self.assertFalse(ble_tnc.has_unpaired(objects(Connected=True, Paired=True)))
         self.assertFalse(ble_tnc.has_unpaired(objects(Connected=False, Paired=False)))
+
+
+class TestPasskey(unittest.TestCase):
+    """What the page's pairing window is drawn from."""
+
+    def test_the_number_is_offered_for_a_minute_with_the_time_left(self):
+        tnc = ble_tnc.BleTnc("LoRa APRS Pi 0001")
+        s = tnc.status()
+        self.assertEqual((s["passkey"], s["passkey_left"], s["paired_s_ago"]), (None, 0, None))
+        tnc._passkey = (4213, time.monotonic() - 15)
+        s = tnc.status()
+        self.assertEqual(s["passkey"], "004213")                  # six figures, leading zeros kept
+        self.assertAlmostEqual(s["passkey_left"], 0.75, delta=0.02)
+        tnc._passkey = (4213, time.monotonic() - ble_tnc.PASSKEY_SHOWN_S - 1)
+        self.assertEqual((tnc.status()["passkey"], tnc.status()["passkey_left"]), (None, 0))
+
+    def test_a_finished_pairing_takes_the_number_down_and_says_so(self):
+        tnc = ble_tnc.BleTnc("LoRa APRS Pi 0001")
+        tnc._passkey = (123456, time.monotonic())
+        tnc._note_paired()
+        s = tnc.status()
+        self.assertEqual((s["passkey"], s["paired_s_ago"]), (None, 0))
+        tnc.stop()
+        self.assertIsNone(tnc.status()["paired_s_ago"])
 
 
 class TestSettings(unittest.TestCase):

@@ -173,7 +173,40 @@ function needs() {
 
 // ---------- status ----------
 
+// ---------- the pairing window ----------
+
+// While a phone is asking to pair, the number it needs comes up over whatever page is open.
+const PAIR = { number: null, hidden: null };     // the number on show, and one put away with Hide
+
+function pairWindow(bl) {
+  const box = $("#pair");
+  if (bl.passkey) {
+    if (bl.passkey === PAIR.hidden) return;
+    PAIR.number = bl.passkey;
+    $("#pair-number").textContent = `${bl.passkey.slice(0, 3)} ${bl.passkey.slice(3)}`;
+    $("#pair-name").textContent = bl.name;
+    $("#pair-left i").style.width = `${Math.round(bl.passkey_left * 100)}%`;
+    $("#pair-close").textContent = "Hide";
+    box.classList.remove("done");
+    if (!box.open) box.showModal();
+  } else if (PAIR.number) {
+    // the number has gone: the phone has paired, or the attempt is over
+    PAIR.number = null;
+    if (typeof bl.paired_s_ago === "number" && bl.paired_s_ago < 15) {
+      $("#pair-close").textContent = "Close";
+      box.classList.add("done");
+    } else box.close();
+  }
+}
+
+$("#pair-close").addEventListener("click", () => $("#pair").close());
+$("#pair").addEventListener("close", () => {          // the button or Esc, while a number was up
+  if (PAIR.number) PAIR.hidden = PAIR.number;
+  PAIR.number = null;
+});
+
 function renderStatus(s) {
+  pairWindow(s.ble);
   renderLacf(s.lacf, s.neighbours);
   lastStatus = s;
   if (typeof messagesStatus === "function") messagesStatus(s.messages);

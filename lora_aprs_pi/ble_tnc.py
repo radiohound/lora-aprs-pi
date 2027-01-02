@@ -6,7 +6,7 @@ The Pi's Bluetooth is run by BlueZ; this module talks to it over D-Bus (python3-
   * an advertisement, so the phone can find "LoRa APRS Pi XXXX";
   * a pairing agent that can only DISPLAY a passkey: the phone asks the user to type it. The write characteristic needs an
     authenticated (passkey) link, which BlueZ enforces, so a phone that has not paired with the passkey cannot send anything.
-The passkey is shown on the station's web page (and written to the journal) while a phone is pairing.
+While a phone is pairing the passkey comes up in a window on the station's web page (and is written to the journal).
 
 BlueZ needs the Pi's onboard Bluetooth (Raspberry Pi 3, 4, 5, Zero W/2 W) or a USB Bluetooth 4.0+ adapter.
 Nothing here runs unless the setting is on; without the D-Bus libraries it reports why and the station carries on.
@@ -66,6 +66,7 @@ class BleTnc:
         self._subscribed = False
         self._mtu = 23
         self._passkey = None            # (passkey, time shown)
+        self._paired_at = None          # when a phone last finished pairing
         self._thread = None
         self._loop = None
         self._stopped = threading.Event()
@@ -97,6 +98,7 @@ class BleTnc:
         self._loop = None
         self.state, self._subscribed = "off", False
         self._unpaired, self._objects = False, None
+        self._passkey = self._paired_at = None
         self._connected.clear()
 
     def forward(self, tnc2):
@@ -141,12 +143,17 @@ class BleTnc:
             return None
 
     def status(self):
-        passkey = None
-        if self._passkey and time.monotonic() - self._passkey[1] < PASSKEY_SHOWN_S:
-            passkey = "%06d" % self._passkey[0]
+        passkey, left = None, 0
+        if self._passkey:
+            remaining = PASSKEY_SHOWN_S - (time.monotonic() - self._passkey[1])
+            if remaining > 0:
+                passkey, left = "%06d" % self._passkey[0], round(remaining / PASSKEY_SHOWN_S, 2)
+        paired = None if self._paired_at is None else int(time.monotonic() - self._paired_at)
         return {"state": self.state, "error": self.error, "name": self.name, "phones": len(self._connected),
-                "listening": self._subscribed, "unpaired": self._unpaired, "passkey": passkey, "to_phone": self.counts["to_phone"],
-                "from_phone": self.counts["from_phone"]}
+                "listening": self._subscribed, "unpaired": self._unpaired, "to_phone": self.counts["to_phone"],
+                "from_phone": self.counts["from_phone"],
+                # for the page's pairing window: the number, how much of its time is left, and a pairing just done
+                "passkey": passkey, "passkey_left": left, "paired_s_ago": paired}
 
     # ---- the Bluetooth thread ----
 
@@ -331,8 +338,7 @@ class BleTnc:
                     log.info("phone disconnected")
                 self._update_state()
             if changed.get("Paired"):
-                self._passkey = None
-                log.info("phone paired")
+                self._note_paired()
 
         bus.add_signal_receiver(on_props, dbus_interface="org.freedesktop.DBus.Properties", signal_name="PropertiesChanged",
                                 path_keyword="path")
@@ -380,6 +386,10 @@ class BleTnc:
                     pass
 
     # ---- helpers that run in the Bluetooth thread ----
+
+    def _note_paired(self):
+        self._passkey, self._paired_at = None, time.monotonic()
+        log.info("phone paired")
 
     def _tick(self):
         if self._stopped.is_set() and self._loop:

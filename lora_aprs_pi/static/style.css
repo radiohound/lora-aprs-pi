@@ -758,3 +758,19 @@ svg.chart .span { stroke: var(--muted); stroke-width: 3; }
   .with-side { grid-template-columns: minmax(0, 1fr) 250px; }
   #tab-hears { max-width: 1080px; }
 }
+
+/* the pairing window: the number a phone asks for, over whatever page is open */
+#pair { width: min(350px, calc(100vw - 28px)); box-sizing: border-box; padding: 20px 22px; text-align: center; color: var(--ink);
+  background: var(--panel); border: 2px solid var(--listen); border-radius: 16px; box-shadow: 0 18px 50px rgb(0 0 0 / .45); }
+#pair::backdrop { background: rgb(0 0 0 / .6); }
+#pair h2 { margin: 0 0 8px; font-size: 1.125rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+#pair p { margin: 8px 0; }
+#pair-name { white-space: nowrap; }
+#pair-number { font: 700 3rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--listen); letter-spacing: .04em; white-space: nowrap; }
+#pair-left { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 14px 0; }
+#pair-left i { display: block; height: 100%; background: var(--listen); transition: width 2s linear; }
+.pair-tick { font-size: 3.5rem; line-height: 1; color: var(--listen); }
+#pair .pair-done, #pair.done .pair-ask { display: none; }
+#pair.done .pair-done { display: block; }
+/* on a phone it sits at the top, so the phone's own pairing box is less likely to cover the number */
+@media (max-width: 600px) { #pair { margin-top: 14px; } }
