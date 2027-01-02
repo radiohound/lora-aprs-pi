@@ -15,6 +15,15 @@
 
 A LoRa APRS station for a Raspberry Pi with a LoRa HAT, set up from your phone.
 
+<p>
+<img src="phone.png" alt="The front panel: frequency, signal meter, switches and the stations last heard" width="24%">
+<img src="docs/images/stations.png" alt="Around you: who you hear, and who hears you" width="24%">
+<img src="docs/images/who-hears-you.png" alt="Who hears you: the stations that repeated you and how strongly they hear you" width="24%">
+<img src="docs/images/map.png" alt="The map of who hears whom, with RF links" width="24%">
+</p>
+
+*The front panel, Around you, Who hears you and the map, on a phone, from a working station.*
+
 - Receives LoRa APRS packets and lists everything it hears with signal strength,
   distance and bearing.
 - Sends a position beacon.
@@ -198,8 +207,6 @@ Troubleshooting).
 opened), receiving (good NMEA sentences arriving, or "garbled: check the baud rate"),
 and position (no fix yet with the satellites in view, a rough 2D fix, or a good fix with
 the satellites used and HDOP).
-
-<img src="phone.png" alt="The front panel on a phone" width="300">
 
 ## Stations
 
