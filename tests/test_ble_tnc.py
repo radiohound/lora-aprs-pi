@@ -130,6 +130,17 @@ class TestStationSide(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def test_changing_what_the_phone_may_send_leaves_bluetooth_running(self):
+        starts = []
+        self.st._start_ble = lambda: starts.append(1)
+        self.st.cfg["ble"]["enabled"] = True
+        self.assertEqual(self.st.change_settings({"ble": {"tx": "any"}}), {})
+        self.assertEqual(self.st.change_settings({"station": {"callsign": "K6ATV-7"}}), {})
+        self.assertEqual((starts, self.st.cfg["ble"]["tx"]), ([], "any"))
+        self.assertEqual(self.st.change_settings({"ble": {"enabled": False}}), {})
+        self.assertEqual(self.st.change_settings({"ble": {"enabled": True}}), {})
+        self.assertEqual(len(starts), 2)
+
     def test_what_the_radio_hears_goes_to_the_phone(self):
         pkt = b"N0TEST-7>APLRT1,WIDE1-1:!3704.20N/12133.80W>trail"
         self.st._received(frames.PLAIN + pkt, -100.0, 5.0)
@@ -200,6 +211,16 @@ class TestPasskey(unittest.TestCase):
         self.assertEqual((s["passkey"], s["paired_s_ago"]), (None, 0))
         tnc.stop()
         self.assertIsNone(tnc.status()["paired_s_ago"])
+
+    def test_a_phone_bluez_remembers_is_known_to_have_paired_by_its_first_write(self):
+        tnc = ble_tnc.BleTnc("LoRa APRS Pi 0001")
+        tnc._note_write("/org/bluez/hci0/dev_AA")                 # an ordinary write, nobody pairing
+        self.assertIsNone(tnc.status()["paired_s_ago"])
+        tnc._passkey, tnc._pairing_device = (123456, time.monotonic()), "/org/bluez/hci0/dev_AA"
+        tnc._note_write("/org/bluez/hci0/dev_BB")                 # another phone, already paired
+        self.assertEqual(tnc.status()["passkey"], "123456")
+        tnc._note_write("/org/bluez/hci0/dev_AA")
+        self.assertEqual((tnc.status()["passkey"], tnc.status()["paired_s_ago"]), (None, 0))
 
 
 class TestSettings(unittest.TestCase):

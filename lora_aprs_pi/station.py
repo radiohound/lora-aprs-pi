@@ -214,6 +214,10 @@ class Station:
             self.mqtt = mqtt.Mqtt(mq["server"], mq["port"], call, mq["username"], mq["password"], mq["topic"])
             self.status_due = time.monotonic() + 10
 
+    @staticmethod
+    def _ble_wanted(cfg):
+        return cfg["ble"]["enabled"] and cfg["station"]["callsign"] != "N0CALL"
+
     def _start_ble(self):
         old = self.ble
         with self.lock:
@@ -223,7 +227,7 @@ class Station:
         self.phone_voice.stop()
         if old:
             old.stop()
-        if bl["enabled"] and call != "N0CALL":
+        if self._ble_wanted({"ble": bl, "station": {"callsign": call}}):
             self.ble = ble_tnc.BleTnc(ble_tnc.adapter_name(self._ble_suffix()))
             self.ble.start()
 
@@ -1487,7 +1491,8 @@ class Station:
             self._start_mqtt()
         elif new["radio"] != old["radio"] and self.events:
             self.events.radio = dict(new["radio"])      # the same connection, with the new radio details
-        if new["ble"] != old["ble"] or new["station"]["callsign"] != old["station"]["callsign"]:
+        # only when Bluetooth comes on or goes off: a restart strands a connected phone, and "what the phone may send" needs none
+        if self._ble_wanted(new) != self._ble_wanted(old):
             self._start_ble()
         if new["wifi"] != old["wifi"] and self.on_wifi_settings:
             # in the background: restarting the hotspot would otherwise cut off this reply
