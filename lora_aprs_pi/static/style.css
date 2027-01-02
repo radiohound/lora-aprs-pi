@@ -13,6 +13,8 @@
   --focus: #3E5C8A;
   --radius: 10px;
   --tabbar: 64px;
+  --knob: #FFFFFF;
+  --knob-on: #FFFFFF;
   color-scheme: light dark;
 }
 
@@ -30,6 +32,8 @@
     --fault: #E26B62;
     --fault-soft: #3F2120;
     --focus: #8FAEDB;
+    --knob: #E3EAE5;
+    --knob-on: #121A16;
   }
 }
 
@@ -130,16 +134,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   padding: 10px 14px; color: var(--ink); margin: 0.25rem 0 0.75rem;
 }
 
-fieldset {
-  border: 0; border-top: 1px solid var(--line);
-  margin: 0; padding: 1.25rem 0 0.5rem; min-width: 0;
+fieldset, .card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  margin: 0; padding: 12px 16px 14px; min-width: 0;
 }
-fieldset:first-child { border-top: 0; }
+legend, h3 {
+  font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+h3 { margin: 0 0 8px; }
 legend {
-  float: left; width: 100%;           /* keeps the heading inside the section, not on its border */
-  font-size: 1.125rem; font-weight: 650; padding: 0; margin-bottom: 0.25rem;
+  float: left; width: 100%;           /* keeps the heading inside the card, not on its border */
+  padding: 0; margin-bottom: 0.25rem;
 }
 legend + * { clear: both; }
+.sr-only { position: absolute !important; float: none !important; width: 1px !important; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 label { display: block; margin: 0.75rem 0; color: var(--muted); font-size: 0.9375rem; }
 label input, label select {
@@ -158,14 +166,39 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
 .err { display: block; color: var(--fault); font-size: 0.875rem; margin-top: 4px; }
 
 .savebar {
-  position: sticky; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom));
-  background: var(--paper); padding: 8px 0 12px; border-top: 1px solid var(--line);
+  position: sticky; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom)); z-index: 2;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--paper); border-top: 1px solid var(--line); padding: 10px 0;
 }
-.savebar .primary { margin: 0; }
+.savebar .what { flex: 1; min-width: 0; }
+.savebar p { margin: 0; }
+.savebar .primary { width: auto; margin: 0; padding: 10px 26px; }
+.savebar .quiet { margin: 0; }
+.dirty { color: var(--tx); font-weight: 700; }
 .board-result { margin: 6px 0; font-weight: 600; }
 .board-result.muted { color: var(--muted); }
 .save-msg { min-height: 1.5em; margin: 0 0 6px; font-size: 0.9375rem; }
 .save-msg.bad { color: var(--fault); }
+.savebar .save-msg { min-height: 0; margin: 0; }
+
+/* ---- settings: each page is a set of cards ---- */
+
+.page-title { font-size: 1.5rem; margin: 0 0 4px; }
+.page-lede { color: var(--muted); margin: 0 0 14px; }
+.setpage { display: none; }
+.setpage.current { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; margin-bottom: 14px; }
+#settings-form input:not([type="checkbox"]), #settings-form select, .card input { background: var(--paper); }
+#settings-form label.check input[type="checkbox"] {         /* drawn as a switch */
+  -webkit-appearance: none; appearance: none; width: 40px; height: 23px; margin: 0; padding: 0; border: 0; border-radius: 999px; cursor: pointer;
+  background: radial-gradient(circle closest-side, var(--knob) 72%, transparent 76%) left center / 23px 23px no-repeat, var(--line);
+}
+#settings-form label.check input[type="checkbox"]:checked {
+  background: radial-gradient(circle closest-side, var(--knob-on) 72%, transparent 76%) right center / 23px 23px no-repeat, var(--listen);
+}
+label.check.big { font-weight: 650; }
+.hint a { color: var(--focus); }
+details.fold { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+details.fold > summary { cursor: pointer; color: var(--focus); font-weight: 600; font-size: 0.9375rem; }
 
 /* ---- heard list ---- */
 
@@ -205,37 +238,39 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
 .networks .ssid { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
 .networks .lock { color: var(--muted); font-size: 0.875rem; }
 
-/* ---- tab bar ---- */
+/* ---- the menu ---- */
 
-.tabs {
-  position: fixed; left: 0; right: 0; bottom: 0;
+/* narrow screens: the places are a bar of tabs at the bottom, their pages a row above the page */
+.menu {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
   height: calc(var(--tabbar) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   background: var(--panel); border-top: 1px solid var(--line);
 }
-.tabs button {
-  border: 0; background: none; color: var(--muted); font-weight: 600; font-size: clamp(0.7rem, 3.4vw, 0.875rem); padding: 0; min-width: 0;
+.menu .pages { display: none !important; }
+.menu .place {
+  position: relative; display: flex; align-items: center; justify-content: center; min-width: 0;
+  color: var(--muted); text-decoration: none; font-weight: 600; font-size: clamp(0.75rem, 3.6vw, 0.875rem);
   border-top: 3px solid transparent;
 }
-.tabs button[aria-selected="true"] { color: var(--listen); border-top-color: var(--listen); }
+.menu .place.here { color: var(--listen); border-top-color: var(--listen); }
+/* badges sit on the tab's corner so a long label ("Messages") never wraps */
+.menu .place .badge { position: absolute; top: 6px; left: calc(50% + 16px); font-size: 0.6875rem; min-width: 1.35em; line-height: 1.35em; }
+.menu .place.here:not([aria-current]) .heard-n { display: none !important; }
+.menu a:focus-visible, .subnav a:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+a.needs::after { content: "\25CF"; color: var(--tx); font-size: 0.7em; margin-left: 5px; }
+
+.subnav { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; }
+.subnav a {
+  padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
+  color: var(--muted); text-decoration: none; font-size: 0.875rem; font-weight: 600;
+}
+.subnav a[aria-current="page"] { background: var(--listen-soft); border-color: transparent; color: var(--listen); }
+
 .badge {
   display: inline-block; min-width: 1.4em; padding: 0 5px; border-radius: 999px;
   background: var(--listen); color: #fff; font-size: 0.75rem; line-height: 1.4em;
-}
-
-@media (min-width: 760px) {
-  body { padding-bottom: 0; }
-  .tabs {
-    position: sticky; top: 0; height: auto; padding: 0 16px;
-    width: 100%; max-width: 680px; margin: 0 auto; background: var(--paper); border: 0;
-    border-bottom: 1px solid var(--line); z-index: 2;
-  }
-  .tabs button { padding: 12px 0; border-top: 0; border-bottom: 3px solid transparent; }
-  .tabs button[aria-selected="true"] { border-bottom-color: var(--listen); }
-  body { display: flex; flex-direction: column; }
-  .top { order: 0; } .tabs { order: 1; } main { order: 2; width: 100%; }
-  .savebar { bottom: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -261,7 +296,7 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
 
 /* the listening channels on a concentrator board */
 .chan { display: grid; grid-template-columns: 1.5rem auto 1fr auto; gap: 8px; align-items: center; margin: 4px 0; }
-.chan input[type=text] { min-width: 0; margin: 0; padding: 8px 10px; font-size: 1rem; }
+.chan input[type=text] { min-width: 0; margin: 0; padding: 8px 10px; font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
 .chan input[type=checkbox] { margin: 0; }
 .chan-no { color: var(--muted); text-align: right; }
 .chan-main { grid-column: 2 / -1; color: var(--muted); }
@@ -345,9 +380,6 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
 }
 .toast .quiet { margin: 0; padding: 6px 12px; background: var(--paper); color: var(--ink); }
 
-/* badges sit on the tab's corner so a long label ("Messages") never wraps */
-.tabs button { position: relative; }
-.tabs .badge { position: absolute; top: 6px; left: calc(50% + 16px); font-size: 0.6875rem; min-width: 1.35em; line-height: 1.35em; }
 .msgs { min-height: 160px; max-height: 55vh; max-height: calc(100dvh - 520px); }
 @media (min-width: 760px) { .msgs { max-height: 60vh; } }
 
@@ -367,9 +399,44 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--fa
 #v-settings label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; text-align: left; }
 #v-settings select { width: auto; min-width: 8rem; }
 .v-st button, .v-row button { width: auto; flex: none; margin: 0; }
-.v-row input { width: auto; }
+.v-row input { width: auto; padding: 10px 12px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 
 .v-rec { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); margin-top: 8px; padding: 10px 12px; }
 .v-rec summary small { display: block; color: var(--muted); }
 .v-rec audio { width: 100%; margin-top: 10px; }
 .v-rec a, .v-link { display: block; text-align: center; margin-top: 10px; color: var(--listen); font-weight: 600; }
+
+/* ---- wide screens: the menu down the left, the place you are in opened to show its pages ---- */
+@media (min-width: 860px) {
+  :root { --tabbar: 0px; }
+  body { display: grid; grid-template-columns: 214px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
+  .top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-right: 20px; }
+  .ident { max-width: none; margin: 0; padding: 14px 22px; }
+  .lamp { padding: 6px 14px; border-radius: 999px; }
+  .menu {
+    grid-column: 1; grid-row: 2; position: sticky; top: 0; align-self: start;
+    display: flex; flex-direction: column; gap: 2px; height: auto; max-height: 100vh; overflow-y: auto;
+    padding: 12px 10px; background: none; border: 0;
+  }
+  .menu .pages:not([hidden]) { display: flex !important; flex-direction: column; gap: 2px; }
+  .menu .place, .menu .pages a {
+    display: flex; flex: none; align-items: center; justify-content: flex-start; gap: 6px; padding: 7px 12px; border: 0; border-radius: 8px;
+    color: var(--ink); text-decoration: none; font-size: 0.9375rem; font-weight: 600;
+  }
+  .menu .pages a { padding-left: 26px; color: var(--muted); font-weight: 400; }
+  .menu .badge, .menu .place .badge { position: static; margin-left: auto; font-size: 0.75rem; line-height: 1.5em; }
+  .menu .place.here { color: var(--listen); }
+  .menu .place[aria-current="page"], .menu .pages a[aria-current="page"] { background: var(--listen-soft); color: var(--listen); font-weight: 700; }
+  .menu a.needs::after { margin-left: auto; }
+  .subnav { display: none !important; }
+  main { grid-column: 2; grid-row: 2; width: 100%; max-width: none; margin: 0; padding: 20px 30px 24px; border-left: 1px solid var(--line); }
+  .tab { max-width: 680px; padding-top: 0; }
+  .tab.wide { max-width: 920px; }
+  .savebar { bottom: 0; }
+}
+@media (min-width: 1100px) {
+  .setpage.current { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* the tall card takes both rows, so no gap is left under a short one */
+  .setpage[data-page="station"] > fieldset:first-child, .setpage[data-page="radio"] > fieldset:nth-child(2) { grid-row: span 2; }
+  .setpage.current[data-page="station"], .setpage.current[data-page="radio"] { grid-template-rows: auto 1fr; }
+}

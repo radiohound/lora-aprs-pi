@@ -19,9 +19,36 @@
   </div>
 </header>
 
+<!-- The places, and under the one you are in, its pages. On a narrow screen the places are a bar
+     of tabs at the bottom and the pages a row of buttons above the page (app.js fills #subnav). -->
+<nav class="menu" aria-label="Pages">
+  <a id="t-status" class="place" data-place="status" href="#status">Status</a>
+  <a id="t-stations" class="place" data-place="stations" href="#stations">Stations <span class="badge heard-n" hidden></span></a>
+  <div class="pages" data-of="stations" hidden>
+    <a data-page="heard" href="#stations/heard">Packets heard <span class="badge heard-n" hidden></span></a>
+  </div>
+  <a id="t-messages" class="place" data-place="messages" href="#messages">Messages <span id="msg-badge" class="badge" hidden></span></a>
+  <div class="pages" data-of="messages" hidden>
+    <a data-page="messages" href="#messages">Conversations</a>
+    <a id="t-voice" data-page="voice" href="#voice" hidden>Calls</a>
+  </div>
+  <a id="t-settings" class="place" data-place="settings" href="#settings">Settings</a>
+  <div class="pages" data-of="settings" hidden>
+    <a data-page="station" href="#settings/station">Station</a>
+    <a data-page="radio" href="#settings/radio">Radio</a>
+    <a data-page="beacon" href="#settings/beacon">Beacon</a>
+    <a data-page="relay" href="#settings/relay">Relay and internet</a>
+    <a data-page="phone" href="#settings/phone">Phone and voice</a>
+    <a data-page="network" href="#settings/network">Network</a>
+  </div>
+</nav>
+
 <main>
+  <nav id="subnav" class="subnav" aria-label="Pages here" hidden></nav>
+
   <!-- Status -->
-  <section id="tab-status" class="tab" aria-labelledby="t-status">
+  <section id="tab-status" class="tab" aria-labelledby="h-status">
+    <h2 id="h-status" class="page-title">Status</h2>
     <dl class="rows">
       <div><dt>Radio</dt><dd id="s-radio">–</dd></div>
       <div><dt>Noise floor</dt><dd id="s-noise">–</dd></div>
@@ -51,8 +78,9 @@
     <p class="fineprint" id="s-version"></p>
   </section>
 
-  <!-- Voice -->
-  <section id="tab-voice" class="tab voice" hidden aria-labelledby="t-voice">
+  <!-- Calls (voice) -->
+  <section id="tab-voice" class="tab voice" hidden aria-labelledby="h-voice">
+    <h2 id="h-voice" class="page-title">Calls</h2>
     <p id="v-channel" class="hint">–</p>
     <p id="v-who" class="v-who">&nbsp;</p>
     <p id="v-sub" class="hint">&nbsp;</p>
@@ -89,8 +117,9 @@
     <button id="v-back" class="quiet v-wide" type="button" data-in="talk settings">Back</button>
   </section>
 
-  <!-- Heard -->
-  <section id="tab-heard" class="tab" hidden aria-labelledby="t-heard">
+  <!-- Packets heard -->
+  <section id="tab-heard" class="tab" hidden aria-labelledby="h-heard">
+    <h2 id="h-heard" class="page-title">Packets heard</h2>
     <p id="heard-empty" class="empty">Nothing heard yet. Packets show up here as soon as the radio hears them.</p>
     <ol id="heard-list" class="heard"></ol>
   </section>
@@ -101,6 +130,7 @@
 
     <!-- the conversations -->
     <div id="mv-list">
+      <h2 class="page-title">Conversations</h2>
       <p id="m-me" class="hint"></p>
       <div class="m-bar">
         <button id="m-new" class="primary" type="button">New message</button>
@@ -213,345 +243,415 @@
     </div>
   </section>
 
-  <!-- Settings -->
-  <section id="tab-settings" class="tab" hidden aria-labelledby="t-settings">
-    <form id="settings-form" novalidate>
-      <fieldset>
-        <legend>Station</legend>
-        <label>Callsign with SSID
-          <input name="station.callsign" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="K6ATV-12">
-        </label>
-      </fieldset>
+  <!-- Settings: six pages of one form, so one Save covers them all -->
+  <section id="tab-settings" class="tab wide" hidden aria-labelledby="set-title">
+    <h2 id="set-title" class="page-title">Station</h2>
+    <p id="set-lede" class="page-lede"></p>
 
-      <fieldset>
-        <legend>Beacon</legend>
-        <label class="check"><input type="checkbox" name="beacon.enabled"> Send a position beacon</label>
-        <label>Every (minutes)
-          <input name="beacon.interval_min" type="number" inputmode="numeric" min="1" max="1440">
-        </label>
-        <label class="check"><input type="checkbox" name="beacon.use_gps"> Use the GPS position when it has a fix</label>
-        <div class="pair">
-          <label>Latitude
-            <input name="beacon.latitude" inputmode="decimal" placeholder="37.0700">
-          </label>
-          <label>Longitude
-            <input name="beacon.longitude" inputmode="decimal" placeholder="-121.5600">
-          </label>
-        </div>
-        <label>Altitude (feet, optional)
-          <input name="beacon.altitude_ft" inputmode="numeric">
-        </label>
-        <label>Symbol
-          <span class="sym-preview" id="symbol-preview" aria-hidden="true"></span>
-          <select name="beacon.symbol" id="symbols"></select>
-        </label>
-        <p class="hint">Symbols from the <a href="https://github.com/hessu/aprs-symbols" target="_blank" rel="noopener">aprs.fi set by OH7LZB</a>.</p>
-        <label>Comment
-          <input name="beacon.comment" maxlength="80">
-        </label>
-        <label>Send the comment with every … beacons
-          <input name="beacon.comment_every" type="number" inputmode="numeric" min="1" max="50">
-        </label>
-        <p class="hint">1 sends it with every beacon. 5 or 10 keeps most beacons short, saving air time at SF12,
-          and the maps still show the comment from the last one that carried it.</p>
-        <label>Status message (optional)
-          <span class="hint block">A short line about the station, shown as its status on aprs.fi and other maps.
-            It goes out after start-up and then every few hours, separately from the beacons. Say what the station
-            is and does; up to 62 characters, without | or ~. For example:
-            <i>Hill digi + iGate, 433.775 SF12</i></span>
-          <input name="beacon.status_text" maxlength="62" placeholder="Hill digi + iGate, 433.775 SF12">
-        </label>
-        <label>Send the status every (hours)
-          <input name="beacon.status_every_h" type="number" inputmode="numeric" min="1" max="24">
-        </label>
-        <label>Path
-          <input name="beacon.path" autocapitalize="characters" spellcheck="false" placeholder="WIDE1-1">
-        </label>
-        <label>Format of this station's own packets
-          <select name="beacon.format">
-            <option value="standard">Standard (every LoRa APRS station can hear it)</option>
-            <option value="lacf3">LACF 3.0.0-dev.2, experimental (only stations running it can hear it)</option>
-          </select>
-        </label>
-        <p class="hint">A draft format under test. LACF 3 packets are always received, and are repeated as LACF 3. Leave this on Standard
-          unless the stations you want to reach run the same draft.</p>
-        <label class="check"><input type="checkbox" name="beacon.smart_beaconing" id="sb-on"> Smart Beaconing for moving trackers</label>
-        <p class="hint">Beacons often while moving fast, rarely when stopped, and sends an extra one on turns so the track
-          follows the road. Needs a GPS and "Use the GPS position". Replaces the "Every (minutes)" setting while on.
-          Beacons from the GPS also carry speed and heading. Uses the SmartBeaconing method by
-          Tony Arnerich, KD7TA, and Steve Bragg, KA9MVA.</p>
-        <div id="sb-settings" class="grid" hidden>
-          <label class="check"><input type="checkbox" name="beacon.sb_airtime_limits"> Slow down on a slow radio (air-time limits)</label>
-          <label class="check"><input type="checkbox" name="beacon.sb_heard_retry"> Send one more beacon when nobody repeated the last one</label>
-          <p class="hint">After each beacon the station listens for a digipeater repeating it. If none does within a few packet air times,
-            it sends one more 15 to 30 seconds later (the next regular beacon replaces it). If two beacons in a row were not repeated, it
-            stops retrying, since it is probably out of range, until a repeat is heard again. Does nothing when the beacon path is empty.
-            With the air-time limits, beacons keep at least 8 packet air times apart (24 seconds at SF12) and on a slow
-            radio the fast rate is held to 30 packet air times (about 60 to 90 seconds at SF12; no effect at SF7): faster beaconing than
-            that fills the channel when a few cars do it.</p>
-          <label>Slow rate (minutes) <input name="beacon.sb_slow_min" type="number" inputmode="numeric" min="1" max="120"></label>
-          <label>Fast rate (seconds) <input name="beacon.sb_fast_s" type="number" inputmode="numeric" min="10" max="600"></label>
-          <label>Low speed (mph) <input name="beacon.sb_low_mph" type="number" inputmode="numeric" min="1" max="30"></label>
-          <label>High speed (mph) <input name="beacon.sb_high_mph" type="number" inputmode="numeric" min="5" max="200"></label>
-          <label>Turn angle (degrees) <input name="beacon.sb_turn_min_deg" type="number" inputmode="numeric" min="5" max="90"></label>
-          <label>Turn slope <input name="beacon.sb_turn_slope" type="number" inputmode="numeric" min="0" max="1000"></label>
-          <label>Minimum gap (seconds) <input name="beacon.sb_turn_time_s" type="number" inputmode="numeric" min="5" max="300"></label>
-          <p class="hint">Slow rate: below the low speed. Fast rate: at the high speed or faster. The values filled in (30 min, 60 s, 3 and 60 mph, 25°, slope 255, 15 s) suit a car; radios that use SmartBeaconing usually ship with a 120 s fast rate, 28°, slope 260 and a 30 s minimum. Between the two
-            speeds the gap shrinks as you go faster, so beacons come about every same distance. A turn sends one when the
-            heading changes by more than the turn angle plus the slope divided by the speed (at 30 mph: 25 + 255/30 = 33°).</p>
-        </div>
-        <label class="check"><input type="checkbox" name="beacon.auto_reduce_power"> Auto reduced power</label>
-        <p class="hint">Lowers the beacon power, never above the power set under Radio, while a digipeater
-          reports hearing you with plenty to spare. Goes back up when the margin gets thin or no report comes back.
-          Needs LACF 3 beacons and a digipeater of that kind, since only those repeats carry the report.</p>
-      </fieldset>
-
-      <fieldset>
-        <legend>Digipeater</legend>
-        <label>Repeat packets
-          <select name="digi.mode">
-            <option value="off">Off</option>
-            <option value="fill-in">Fill-in: repeat WIDE1-1</option>
-            <option value="wide">Wide area: repeat WIDE1-1 and WIDE2-N</option>
-          </select>
-        </label>
-        <label>Timing
-          <select name="digi.timing">
-            <option value="standard">Standard (default): repeat after a random 0.5 to 2 seconds</option>
-            <option value="late">Late: an ordinary station, a home or a low site</option>
-            <option value="early">Early: a high site that many stations hear</option>
-          </select>
-        </label>
-        <p class="hint"><b>Early</b> is for a digipeater on a hill, mountain, tall tower or tall building, one that hears stations
-          far away and that many others hear: it repeats almost at once and never cancels its repeat. <b>Late</b> is for everyone
-          else (a house, a car, a low site): it waits for the early digipeaters, about 1.4 to 2.4 packet air times (roughly 0.2 to
-          0.3 seconds at SF7, 4 to 7.5 seconds at SF12; it follows the SF setting), and drops its repeat if another digipeater has repeated the packet first,
-          so it only transmits where an early one did not already cover. If you are not sure, leave it on Standard, which never drops a repeat. One early
-          digipeater per area is enough, and extra early ones just repeat each other's packets. Early or late is a local setting: it is not
-          announced to other stations.</p>
-        <p class="hint">Packets addressed to this station's callsign are repeated too.</p>
-      </fieldset>
-
-      <fieldset>
-        <legend>iGate</legend>
-        <label class="check"><input type="checkbox" name="igate.enabled"> Send what this station hears to APRS-IS</label>
-        <p class="hint">For licensed amateurs. The station also puts its own position on APRS-IS, without using air time.</p>
-        <p class="note" id="igate-off" hidden><strong>The iGate is OFF:</strong> nothing this station hears goes to APRS-IS. Tick the box above and save to turn it on.</p>
-        <div id="igate-fields">
-        <div class="pair">
-          <label>Server
-            <input name="igate.server" spellcheck="false" autocapitalize="off" placeholder="rotate.aprs2.net">
-          </label>
-          <label>Port
-            <input name="igate.port" type="number" inputmode="numeric">
-          </label>
-        </div>
-        <p id="passcode-line"></p>
-        <label>Different passcode (optional)
-          <input name="igate.passcode" inputmode="numeric" autocomplete="off" placeholder="Leave empty">
-        </label>
-        <p class="hint" id="passcode-hint"></p>
-        </div>
-      </fieldset>
-
-      <fieldset>
-        <legend>Bluetooth LE TNC (phone APRS app)</legend>
-        <label class="check"><input type="checkbox" name="ble.enabled"> Let a phone APRS app use this station as its TNC over Bluetooth LE</label>
-        <p class="hint">An app such as aprs.fi, PocketPacket or RadioMail then sees every packet this station hears, and can have its messages sent through it.
-          Choose "Bluetooth LE" or "BLE TNC" in the app and pick <b>LoRa APRS Pi</b> (with four digits) in its list. The first time, the phone asks for a
-          passkey, which is shown here on the Status tab. Needs the Pi's Bluetooth or a USB Bluetooth 4.0+ adapter.</p>
-        <label>The phone may send
-          <select name="ble.tx">
-            <option value="messages">Messages from my callsign (recommended)</option>
-            <option value="any">Any packet from my callsign</option>
-            <option value="off">Nothing (the phone only listens)</option>
-          </select>
-        </label>
-      </fieldset>
-
-      <fieldset>
-        <legend>Voice</legend>
-        <label class="check"><input type="checkbox" name="voice.play"> Voice over LoRa (experimental)</label>
-        <p class="hint">Adds a <b>Voice</b> tab to talk with a pager or T-Deck through a USB headset plugged into the Pi. It is not encrypted. With a single-radio HAT, APRS pauses during a call.</p>
-        <label class="check"><input type="checkbox" name="voice.parrot"> Parrot mode (for testing range alone)</label>
-        <p class="hint">Answers calls by itself, records them and sends each transmission back. Needs Voice over LoRa ticked. No headset needed.</p>
-        <label class="check"><input type="checkbox" name="voice.record"> Record my range tests</label>
-        <p class="hint">For the station you take with you: keeps what you sent, what the parrot heard, the echo, and where you were. Also tick <b>Use the GPS position</b> under Beacon.</p>
-        <div id="parrot-fields">
-          <label>Answer only these call signs<input name="voice.parrot_calls" autocapitalize="characters" autocomplete="off" placeholder="Empty: your own, any number"></label>
-          <label>Send it back after<select name="voice.parrot_delay_s"><option value="2">2 seconds</option><option value="4">4 seconds</option><option value="8">8 seconds</option><option value="15">15 seconds</option></select></label>
-          <label>Voice power<select name="voice.power_dbm" id="parrot-power"><option value="2">2 dBm</option><option value="5">5 dBm</option><option value="10">10 dBm</option><option value="14">14 dBm</option><option value="17">17 dBm</option><option value="20">20 dBm</option><option value="22">22 dBm</option></select></label>
-        </div>
-      </fieldset>
-
-      <fieldset>
-        <legend>MQTT (map and network diagnostics)</legend>
-        <label class="check"><input type="checkbox" name="mqtt.enabled"> Share what this station hears with the LoRa APRS map</label>
-        <p class="hint">The details are already filled in. Tick the box and save. What this station hears, with its signal
-          strength, plus a status line each minute, goes to the
-          <a href="https://tiles.aivu.com/lora" target="_blank" rel="noopener">tiles.aivu.com/lora</a> map, and lets the
-          developers see how the network is doing and where problems are. Never messages, your settings, passwords or
-          WiFi details, and never packets with RFONLY or NOGATE in the path. The connection is not encrypted and the login is shared and public.</p>
-        <div class="pair">
-          <label>Server
-            <input name="mqtt.server" spellcheck="false" autocapitalize="off" placeholder="mqtt.lora-aprs.org">
-          </label>
-          <label>Port
-            <input name="mqtt.port" type="number" inputmode="numeric">
-          </label>
-        </div>
-        <div class="pair">
-          <label>User name
-            <input name="mqtt.username" spellcheck="false" autocapitalize="off" autocomplete="off">
-          </label>
+    <!-- Network: joining a WiFi network acts at once, so it is outside the form -->
+    <div class="setpage" data-page="network">
+      <div class="card">
+        <h3>Join a WiFi network</h3>
+        <p id="w-state" class="lede">–</p>
+        <p id="w-help" class="note" hidden></p>
+        <button id="w-scan" type="button" class="quiet">Look for networks</button>
+        <ul id="w-list" class="networks"></ul>
+        <button id="w-other" type="button" class="quiet">Type a network name</button>
+        <form id="w-join" hidden>
+          <p class="lede" id="w-join-name"></p>
           <label>Password
-            <input name="mqtt.password" type="password" autocomplete="off">
+            <input name="password" type="password" autocomplete="off">
           </label>
-        </div>
-        <label>Topic
-          <input name="mqtt.topic" spellcheck="false" autocapitalize="off" placeholder="lora-aprs">
-        </label>
-        <p class="hint" id="mqtt-pw-hint"></p>
-      </fieldset>
+          <button class="primary" type="submit">Join this network</button>
+        </form>
+        <p class="bad-note" id="w-no-hotspot" hidden>This Pi's WiFi adapter can't be a hotspot. If you move the Pi, or your
+          WiFi name or password changes, you'll need an Ethernet cable to reach this page. Another USB WiFi adapter, one
+          that can be an access point on Linux, also solves it.</p>
+      </div>
+    </div>
 
-      <fieldset>
-        <legend>Radio</legend>
-        <label>Board
-          <select id="board"></select>
-          <select name="radio.profile" id="profiles" hidden></select>
-        </label>
-        <p class="board-result" id="board-result" role="status" aria-live="polite" hidden></p>
-        <p class="hint" id="board-hint"></p>
-        <div id="module-box" hidden>
-          <label>Module (read the label on it)
-            <select id="module"></select>
+    <form id="settings-form" novalidate>
+      <!-- Station: who and where -->
+      <div class="setpage" data-page="station">
+        <fieldset>
+          <legend>Who</legend>
+          <label>Callsign with SSID
+            <input name="station.callsign" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="K6ATV-12">
           </label>
-          <p class="hint" id="module-hint"></p>
-          <p class="hint" id="gateway-hint">Not supported: boards with the older SX1301 chip, such as the RAK2245, RAK831, iC880A and
-            Nebra's own 915 MHz module (GL5712).</p>
-        </div>
-        <div id="custom-pins" class="grid" hidden>
-          <p class="hint">BCM GPIO numbers; -1 if not connected.</p>
-          <label>Chip select <input name="radio.custom.cs" type="number"></label>
-          <label>Reset <input name="radio.custom.reset" type="number"></label>
-          <label>IRQ (DIO1) <input name="radio.custom.irq" type="number"></label>
-          <label>Busy <input name="radio.custom.busy" type="number"></label>
-          <label>TX enable <input name="radio.custom.tx_en" type="number"></label>
-          <label>RX enable <input name="radio.custom.rx_en" type="number"></label>
-          <label>Amplifier gain (dB) <input name="radio.custom.pa_gain_db" type="number" step="0.5"></label>
-          <label>Max chip power (dBm) <input name="radio.custom.max_chip_dbm" type="number"></label>
-          <label>TCXO volts (0 if none) <input name="radio.custom.tcxo_volts" type="number" step="0.1"></label>
-          <p class="hint">Keep the chip limit low until you know the module: modules with a 33 dBm amplifier take no more than 8 dBm.</p>
-        </div>
-        <label>Frequency (MHz)
-          <input name="radio.freq_mhz" inputmode="decimal">
-        </label>
-        <div id="channels" hidden>
-          <p class="hint">Channel 1 is the frequency above, the one this station sends on and repeats on.
-            Channels 2 to 8 are extra frequencies to listen on (125 kHz wide, SF5 to SF12 at once). Tick a channel to listen on it.</p>
-          <div id="channel-rows"></div>
-          <p class="hint" id="channel-hint"></p>
-          <p class="note" id="channel-warn" hidden></p>
-        </div>
-        <div class="pair">
-          <label>Spreading factor
-            <select name="radio.sf">
-              <option value="5" id="sf5" hidden>SF5</option><option value="6" id="sf6" hidden>SF6</option>
-              <option value="7">SF7</option><option value="8">SF8</option><option value="9">SF9</option>
-              <option value="10">SF10</option><option value="11">SF11</option><option value="12">SF12</option>
+          <label>Symbol
+            <span class="sym-preview" id="symbol-preview" aria-hidden="true"></span>
+            <select name="beacon.symbol" id="symbols"></select>
+          </label>
+          <p class="hint">Symbols from the <a href="https://github.com/hessu/aprs-symbols" target="_blank" rel="noopener">aprs.fi set by OH7LZB</a>.</p>
+          <label>Comment
+            <input name="beacon.comment" maxlength="80">
+          </label>
+          <label>Status message (optional)
+            <input name="beacon.status_text" maxlength="62" placeholder="Hill digi + iGate, 433.775 SF12">
+          </label>
+          <p class="hint">A short line shown as this station's status on aprs.fi and other maps.</p>
+          <details class="fold">
+            <summary>More about the status message</summary>
+            <p class="hint">It goes out after start-up and then every few hours, separately from the beacons. Say what the station
+              is and does; up to 62 characters, without | or ~. For example: <i>Hill digi + iGate, 433.775 SF12</i></p>
+          </details>
+        </fieldset>
+
+        <fieldset>
+          <legend>Where</legend>
+          <label class="check"><input type="checkbox" name="beacon.use_gps"> Use the GPS position when it has a fix</label>
+          <div class="pair">
+            <label>Latitude
+              <input name="beacon.latitude" inputmode="decimal" placeholder="37.0700">
+            </label>
+            <label>Longitude
+              <input name="beacon.longitude" inputmode="decimal" placeholder="-121.5600">
+            </label>
+          </div>
+          <label>Altitude (feet, optional)
+            <input name="beacon.altitude_ft" inputmode="numeric">
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>GPS receiver</legend>
+          <label>Serial device (empty for no GPS)
+            <input name="gps.device" spellcheck="false" autocapitalize="off">
+          </label>
+          <p class="hint" id="gps-hint">A USB GPS is usually /dev/ttyACM0 or /dev/ttyUSB0; one wired to the Pi's pins is /dev/serial0.</p>
+          <div class="btns" id="gps-ports"></div>
+          <label>Baud rate
+            <select name="gps.baud">
+              <option>4800</option><option>9600</option><option>38400</option><option>115200</option>
             </select>
           </label>
-          <label>Bandwidth
-            <select name="radio.bw_khz">
-              <option value="62.5">62.5 kHz</option><option value="125">125 kHz</option>
-              <option value="250">250 kHz</option><option value="500">500 kHz</option>
+        </fieldset>
+      </div>
+
+      <!-- Radio: the hardware -->
+      <div class="setpage" data-page="radio">
+        <fieldset>
+          <legend>Board</legend>
+          <label>Board
+            <select id="board"></select>
+            <select name="radio.profile" id="profiles" hidden></select>
+          </label>
+          <p class="board-result" id="board-result" role="status" aria-live="polite" hidden></p>
+          <p class="hint" id="board-hint"></p>
+          <div id="module-box" hidden>
+            <label>Module (read the label on it)
+              <select id="module"></select>
+            </label>
+            <p class="hint" id="module-hint"></p>
+            <p class="hint" id="gateway-hint">Not supported: boards with the older SX1301 chip, such as the RAK2245, RAK831, iC880A and
+              Nebra's own 915 MHz module (GL5712).</p>
+          </div>
+          <details id="custom-pins" class="fold" hidden>
+            <summary>Pins and amplifier (9 settings)</summary>
+            <div class="grid">
+              <p class="hint">BCM GPIO numbers; -1 if not connected.</p>
+              <label>Chip select <input name="radio.custom.cs" type="number"></label>
+              <label>Reset <input name="radio.custom.reset" type="number"></label>
+              <label>IRQ (DIO1) <input name="radio.custom.irq" type="number"></label>
+              <label>Busy <input name="radio.custom.busy" type="number"></label>
+              <label>TX enable <input name="radio.custom.tx_en" type="number"></label>
+              <label>RX enable <input name="radio.custom.rx_en" type="number"></label>
+              <label>Amplifier gain (dB) <input name="radio.custom.pa_gain_db" type="number" step="0.5"></label>
+              <label>Max chip power (dBm) <input name="radio.custom.max_chip_dbm" type="number"></label>
+              <label>TCXO volts (0 if none) <input name="radio.custom.tcxo_volts" type="number" step="0.1"></label>
+              <p class="hint">Keep the chip limit low until you know the module: modules with a 33 dBm amplifier take no more than 8 dBm.</p>
+            </div>
+          </details>
+        </fieldset>
+
+        <fieldset>
+          <legend>Frequency and speed</legend>
+          <label>Frequency (MHz)
+            <input name="radio.freq_mhz" inputmode="decimal">
+          </label>
+          <div id="channels" hidden>
+            <p class="hint">Channel 1 is the frequency above, the one this station sends on and repeats on.
+              Channels 2 to 8 are extra frequencies to listen on (125 kHz wide, SF5 to SF12 at once). Tick a channel to listen on it.</p>
+            <div id="channel-rows"></div>
+            <p class="hint" id="channel-hint"></p>
+            <p class="note" id="channel-warn" hidden></p>
+          </div>
+          <div class="pair">
+            <label>Spreading factor
+              <select name="radio.sf">
+                <option value="5" id="sf5" hidden>SF5</option><option value="6" id="sf6" hidden>SF6</option>
+                <option value="7">SF7</option><option value="8">SF8</option><option value="9">SF9</option>
+                <option value="10">SF10</option><option value="11">SF11</option><option value="12">SF12</option>
+              </select>
+            </label>
+            <label>Bandwidth
+              <select name="radio.bw_khz">
+                <option value="62.5">62.5 kHz</option><option value="125">125 kHz</option>
+                <option value="250">250 kHz</option><option value="500">500 kHz</option>
+              </select>
+            </label>
+          </div>
+          <label>Coding rate
+            <select name="radio.cr">
+              <option value="5">4/5</option><option value="6">4/6</option><option value="7">4/7</option><option value="8">4/8</option>
             </select>
           </label>
-        </div>
-        <label>Coding rate
-          <select name="radio.cr">
-            <option value="5">4/5</option><option value="6">4/6</option><option value="7">4/7</option><option value="8">4/8</option>
-          </select>
-        </label>
-        <label>Maximum power at the antenna (dBm)
-          <input name="radio.power_dbm" type="number" inputmode="numeric">
-        </label>
-        <p class="hint" id="power-hint"></p>
-        <p class="note" id="power-now" hidden></p>
-        <label class="check"><input type="checkbox" name="radio.listen_first"> Listen before talk</label>
-        <p class="hint">Before each transmission, check with the radio chip that no LoRa signal is on the channel, and wait up to
-          10 seconds for it to clear. HAT and module boards only: a gateway (concentrator) board cannot do this check.</p>
-      </fieldset>
+        </fieldset>
 
-      <fieldset>
-        <legend>GPS</legend>
-        <label>Serial device (empty for no GPS)
-          <input name="gps.device" spellcheck="false" autocapitalize="off">
-        </label>
-        <p class="hint" id="gps-hint">A USB GPS is usually /dev/ttyACM0 or /dev/ttyUSB0; one wired to the Pi's pins is /dev/serial0.</p>
-        <div class="btns" id="gps-ports"></div>
-        <label>Baud rate
-          <select name="gps.baud">
-            <option>4800</option><option>9600</option><option>38400</option><option>115200</option>
-          </select>
-        </label>
-      </fieldset>
+        <fieldset>
+          <legend>Power and channel</legend>
+          <label>Maximum power at the antenna (dBm)
+            <input name="radio.power_dbm" type="number" inputmode="numeric">
+          </label>
+          <p class="hint" id="power-hint"></p>
+          <p class="note" id="power-now" hidden></p>
+          <label class="check"><input type="checkbox" name="radio.listen_first"> Listen before talk</label>
+          <p class="hint">Before each transmission, check with the radio chip that no LoRa signal is on the channel, and wait up to
+            10 seconds for it to clear. HAT and module boards only: a gateway (concentrator) board cannot do this check.</p>
+        </fieldset>
+      </div>
 
-      <fieldset>
-        <legend>Settings password</legend>
-        <p class="hint" id="pw-state"></p>
-        <label>New password (4 to 64 letters, digits or punctuation)
-          <input name="web.password" type="password" autocomplete="new-password">
-        </label>
-        <button type="button" id="clear-pw" class="quiet" hidden>Remove the password</button>
-      </fieldset>
+      <!-- Beacon: when and how -->
+      <div class="setpage" data-page="beacon">
+        <fieldset>
+          <legend class="sr-only">Position beacon</legend>
+          <label class="check big"><input type="checkbox" name="beacon.enabled"> Send a position beacon</label>
+          <label>Every (minutes)
+            <input name="beacon.interval_min" type="number" inputmode="numeric" min="1" max="1440">
+          </label>
+          <label>Path
+            <input name="beacon.path" autocapitalize="characters" spellcheck="false" placeholder="WIDE1-1">
+          </label>
+          <label>Format of this station's own packets
+            <select name="beacon.format">
+              <option value="standard">Standard (every LoRa APRS station can hear it)</option>
+              <option value="lacf3">LACF 3.0.0-dev.2, experimental (only stations running it can hear it)</option>
+            </select>
+          </label>
+          <p class="hint">A draft format under test. LACF 3 packets are always received, and are repeated as LACF 3. Leave this on Standard
+            unless the stations you want to reach run the same draft.</p>
+        </fieldset>
 
-      <div class="savebar">
-        <p id="save-msg" class="save-msg" role="status" aria-live="polite"></p>
-        <button class="primary" type="submit">Save settings</button>
+        <fieldset>
+          <legend>Comment and status</legend>
+          <label>Send the comment with every … beacons
+            <input name="beacon.comment_every" type="number" inputmode="numeric" min="1" max="50">
+          </label>
+          <p class="hint">1 sends it with every beacon. 5 or 10 keeps most beacons short, saving air time at SF12,
+            and the maps still show the comment from the last one that carried it.</p>
+          <label>Send the status every (hours)
+            <input name="beacon.status_every_h" type="number" inputmode="numeric" min="1" max="24">
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend class="sr-only">Auto reduced power</legend>
+          <label class="check big"><input type="checkbox" name="beacon.auto_reduce_power"> Auto reduced power</label>
+          <p class="hint">Turns the beacon down while a digipeater reports hearing you well. Needs LACF 3 beacons.</p>
+          <details class="fold">
+            <summary>How it works</summary>
+            <p class="hint">Lowers the beacon power, never above the power set under Radio, while a digipeater
+              reports hearing you with plenty to spare. Goes back up when the margin gets thin or no report comes back.
+              Needs LACF 3 beacons and a digipeater of that kind, since only those repeats carry the report.</p>
+          </details>
+        </fieldset>
+
+        <fieldset>
+          <legend class="sr-only">Smart Beaconing</legend>
+          <label class="check big"><input type="checkbox" name="beacon.smart_beaconing"> Smart Beaconing, for moving trackers</label>
+          <p class="hint">Often while moving fast, rarely when stopped. Needs a GPS and "Use the GPS position".</p>
+          <details class="fold">
+            <summary>Speeds, turns and timing (9 settings)</summary>
+            <p class="hint">Beacons often while moving fast, rarely when stopped, and sends an extra one on turns so the track
+              follows the road. Replaces the "Every (minutes)" setting while on. Beacons from the GPS also carry speed and
+              heading. Uses the SmartBeaconing method by Tony Arnerich, KD7TA, and Steve Bragg, KA9MVA.</p>
+            <div class="grid">
+              <label class="check"><input type="checkbox" name="beacon.sb_airtime_limits"> Slow down on a slow radio (air-time limits)</label>
+              <label class="check"><input type="checkbox" name="beacon.sb_heard_retry"> Send one more beacon when nobody repeated the last one</label>
+              <p class="hint">After each beacon the station listens for a digipeater repeating it. If none does within a few packet air times,
+                it sends one more 15 to 30 seconds later (the next regular beacon replaces it). If two beacons in a row were not repeated, it
+                stops retrying, since it is probably out of range, until a repeat is heard again. Does nothing when the beacon path is empty.
+                With the air-time limits, beacons keep at least 8 packet air times apart (24 seconds at SF12) and on a slow
+                radio the fast rate is held to 30 packet air times (about 60 to 90 seconds at SF12; no effect at SF7): faster beaconing than
+                that fills the channel when a few cars do it.</p>
+              <label>Slow rate (minutes) <input name="beacon.sb_slow_min" type="number" inputmode="numeric" min="1" max="120"></label>
+              <label>Fast rate (seconds) <input name="beacon.sb_fast_s" type="number" inputmode="numeric" min="10" max="600"></label>
+              <label>Low speed (mph) <input name="beacon.sb_low_mph" type="number" inputmode="numeric" min="1" max="30"></label>
+              <label>High speed (mph) <input name="beacon.sb_high_mph" type="number" inputmode="numeric" min="5" max="200"></label>
+              <label>Turn angle (degrees) <input name="beacon.sb_turn_min_deg" type="number" inputmode="numeric" min="5" max="90"></label>
+              <label>Turn slope <input name="beacon.sb_turn_slope" type="number" inputmode="numeric" min="0" max="1000"></label>
+              <label>Minimum gap (seconds) <input name="beacon.sb_turn_time_s" type="number" inputmode="numeric" min="5" max="300"></label>
+              <p class="hint">Slow rate: below the low speed. Fast rate: at the high speed or faster. The values filled in (30 min, 60 s, 3 and 60 mph, 25°, slope 255, 15 s) suit a car; radios that use SmartBeaconing usually ship with a 120 s fast rate, 28°, slope 260 and a 30 s minimum. Between the two
+                speeds the gap shrinks as you go faster, so beacons come about every same distance. A turn sends one when the
+                heading changes by more than the turn angle plus the slope divided by the speed (at 30 mph: 25 + 255/30 = 33°).</p>
+            </div>
+          </details>
+        </fieldset>
+      </div>
+
+      <!-- Relay and internet: what is passed on for others -->
+      <div class="setpage" data-page="relay">
+        <fieldset>
+          <legend>Digipeater</legend>
+          <label>Repeat packets
+            <select name="digi.mode">
+              <option value="off">Off</option>
+              <option value="fill-in">Fill-in: repeat WIDE1-1</option>
+              <option value="wide">Wide area: repeat WIDE1-1 and WIDE2-N</option>
+            </select>
+          </label>
+          <label>Timing
+            <select name="digi.timing">
+              <option value="standard">Standard (default): wait 0.5 to 2 s, at random</option>
+              <option value="late">Late: an ordinary station, a home or a low site</option>
+              <option value="early">Early: a high site that many stations hear</option>
+            </select>
+          </label>
+          <p class="hint">Packets addressed to this station's callsign are repeated too. If you are not sure about the timing,
+            leave it on Standard.</p>
+          <details class="fold">
+            <summary>Which timing to pick</summary>
+            <p class="hint"><b>Early</b> is for a digipeater on a hill, mountain, tall tower or tall building, one that hears stations
+              far away and that many others hear: it repeats almost at once and never cancels its repeat. <b>Late</b> is for everyone
+              else (a house, a car, a low site): it waits for the early digipeaters, about 1.4 to 2.4 packet air times (roughly 0.2 to
+              0.3 seconds at SF7, 4 to 7.5 seconds at SF12; it follows the SF setting), and drops its repeat if another digipeater has repeated the packet first,
+              so it only transmits where an early one did not already cover. If you are not sure, leave it on Standard, which never drops a repeat. One early
+              digipeater per area is enough, and extra early ones just repeat each other's packets. Early or late is a local setting: it is not
+              announced to other stations.</p>
+          </details>
+        </fieldset>
+
+        <fieldset>
+          <legend>iGate</legend>
+          <label class="check"><input type="checkbox" name="igate.enabled"> Send what this station hears to APRS-IS</label>
+          <p class="hint">For licensed amateurs. The station also puts its own position on APRS-IS, without using air time.</p>
+          <p class="note" id="igate-off" hidden><strong>The iGate is OFF:</strong> nothing this station hears goes to APRS-IS. Tick the box above and save to turn it on.</p>
+          <div id="igate-fields">
+            <p id="passcode-line"></p>
+            <details class="fold">
+              <summary>APRS-IS server and passcode</summary>
+              <div class="pair">
+                <label>Server
+                  <input name="igate.server" spellcheck="false" autocapitalize="off" placeholder="rotate.aprs2.net">
+                </label>
+                <label>Port
+                  <input name="igate.port" type="number" inputmode="numeric">
+                </label>
+              </div>
+              <label>Different passcode (optional)
+                <input name="igate.passcode" inputmode="numeric" autocomplete="off" placeholder="Leave empty">
+              </label>
+              <p class="hint" id="passcode-hint"></p>
+            </details>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Share with the map</legend>
+          <label class="check"><input type="checkbox" name="mqtt.enabled"> Share what this station hears with the LoRa APRS map</label>
+          <p class="hint">Goes to the <a href="https://tiles.aivu.com/lora" target="_blank" rel="noopener">tiles.aivu.com/lora</a> map.
+            Never messages, your settings, passwords or WiFi details.</p>
+          <details class="fold">
+            <summary>What is shared</summary>
+            <p class="hint">The details are already filled in. Tick the box and save. What this station hears, with its signal
+              strength, plus a status line each minute, goes to the map, and lets the developers see how the network is doing
+              and where problems are. Never messages, your settings, passwords or WiFi details, and never packets with RFONLY or
+              NOGATE in the path. The connection is not encrypted and the login is shared and public.</p>
+          </details>
+          <details class="fold">
+            <summary>MQTT server and login</summary>
+            <div class="pair">
+              <label>Server
+                <input name="mqtt.server" spellcheck="false" autocapitalize="off" placeholder="mqtt.lora-aprs.org">
+              </label>
+              <label>Port
+                <input name="mqtt.port" type="number" inputmode="numeric">
+              </label>
+            </div>
+            <div class="pair">
+              <label>User name
+                <input name="mqtt.username" spellcheck="false" autocapitalize="off" autocomplete="off">
+              </label>
+              <label>Password
+                <input name="mqtt.password" type="password" autocomplete="off">
+              </label>
+            </div>
+            <label>Topic
+              <input name="mqtt.topic" spellcheck="false" autocapitalize="off" placeholder="lora-aprs">
+            </label>
+            <p class="hint" id="mqtt-pw-hint"></p>
+          </details>
+        </fieldset>
+      </div>
+
+      <!-- Phone and voice: what connects to it -->
+      <div class="setpage" data-page="phone">
+        <fieldset>
+          <legend>Phone app over Bluetooth</legend>
+          <label class="check"><input type="checkbox" name="ble.enabled"> Let a phone APRS app use this station as its TNC over Bluetooth LE</label>
+          <label>The phone may send
+            <select name="ble.tx">
+              <option value="messages">Messages from my callsign (recommended)</option>
+              <option value="any">Any packet from my callsign</option>
+              <option value="off">Nothing (the phone only listens)</option>
+            </select>
+          </label>
+          <details class="fold">
+            <summary>How to connect a phone</summary>
+            <p class="hint">An app such as aprs.fi, PocketPacket or RadioMail then sees every packet this station hears, and can have its messages sent through it.
+              Choose "Bluetooth LE" or "BLE TNC" in the app and pick <b>LoRa APRS Pi</b> (with four digits) in its list. The first time, the phone asks for a
+              passkey, which is shown here on the Status page. Needs the Pi's Bluetooth or a USB Bluetooth 4.0+ adapter.</p>
+          </details>
+        </fieldset>
+
+        <fieldset>
+          <legend>Voice</legend>
+          <label class="check"><input type="checkbox" name="voice.play"> Voice over LoRa (experimental)</label>
+          <p class="hint">Adds <b>Calls</b>, under Messages, to talk with a pager or T-Deck through a USB headset plugged into the Pi. It is not encrypted. With a single-radio HAT, APRS pauses during a call.</p>
+          <label class="check"><input type="checkbox" name="voice.parrot"> Parrot mode (for testing range alone)</label>
+          <p class="hint">Answers calls by itself, records them and sends each transmission back. Needs Voice over LoRa ticked. No headset needed.</p>
+          <label class="check"><input type="checkbox" name="voice.record"> Record my range tests</label>
+          <p class="hint">For the station you take with you: keeps what you sent, what the parrot heard, the echo, and where you were. Also tick <b>Use the GPS position</b> under <a href="#settings/station">Station</a>.</p>
+          <div id="parrot-fields">
+            <label>Answer only these call signs<input name="voice.parrot_calls" autocapitalize="characters" autocomplete="off" placeholder="Empty: your own, any number"></label>
+            <label>Send it back after<select name="voice.parrot_delay_s"><option value="2">2 seconds</option><option value="4">4 seconds</option><option value="8">8 seconds</option><option value="15">15 seconds</option></select></label>
+            <label>Voice power<select name="voice.power_dbm" id="parrot-power"><option value="2">2 dBm</option><option value="5">5 dBm</option><option value="10">10 dBm</option><option value="14">14 dBm</option><option value="17">17 dBm</option><option value="20">20 dBm</option><option value="22">22 dBm</option></select></label>
+          </div>
+        </fieldset>
+      </div>
+
+      <!-- Network: reaching this page -->
+      <div class="setpage" data-page="network">
+        <fieldset id="w-hotspot">
+          <legend>Hotspot</legend>
+          <p class="hint" id="w-hotspot-hint">When the Pi has no Ethernet and can't join a known network, it starts its own hotspot, so a phone can reach this page.</p>
+          <label>Hotspot name <input name="wifi.hotspot_ssid" maxlength="32"></label>
+          <label>Hotspot password (leave empty to keep it) <input name="wifi.hotspot_password" type="password" autocomplete="new-password" minlength="8"></label>
+          <button id="w-hotspot-now" type="button" class="quiet">Switch to the hotspot now</button>
+          <p id="w-msg" class="save-msg" role="status" aria-live="polite"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Settings password</legend>
+          <p class="hint" id="pw-state"></p>
+          <label>New password (4 to 64 letters, digits or punctuation)
+            <input name="web.password" type="password" autocomplete="new-password">
+          </label>
+          <button type="button" id="clear-pw" class="quiet" hidden>Remove the password</button>
+        </fieldset>
       </div>
     </form>
-  </section>
 
-  <!-- WiFi -->
-  <section id="tab-wifi" class="tab" hidden aria-labelledby="t-wifi">
-    <p id="w-state" class="lede">–</p>
-    <p id="w-help" class="note" hidden></p>
-    <h2>Join a network</h2>
-    <button id="w-scan" type="button" class="quiet">Look for networks</button>
-    <ul id="w-list" class="networks"></ul>
-    <button id="w-other" type="button" class="quiet">Type a network name</button>
-    <form id="w-join" hidden>
-      <p class="lede" id="w-join-name"></p>
-      <label>Password
-        <input name="password" type="password" autocomplete="off">
-      </label>
-      <button class="primary" type="submit">Join this network</button>
-    </form>
-
-    <h2>Hotspot</h2>
-    <p class="hint" id="w-hotspot-hint">When the Pi has no Ethernet and can't join a known network, it starts its own hotspot, so a phone can reach this page.</p>
-    <p class="bad-note" id="w-no-hotspot" hidden>This Pi's WiFi adapter can't be a hotspot. If you move the Pi, or your
-      WiFi name or password changes, you'll need an Ethernet cable to reach this page. Another USB WiFi adapter, one
-      that can be an access point on Linux, also solves it.</p>
-    <form id="w-hotspot">
-      <label>Hotspot name <input name="wifi.hotspot_ssid" maxlength="32"></label>
-      <label>Hotspot password (leave empty to keep it) <input name="wifi.hotspot_password" type="password" autocomplete="new-password" minlength="8"></label>
-      <button class="primary" type="submit">Save hotspot</button>
-      <button id="w-hotspot-now" type="button" class="quiet">Switch to the hotspot now</button>
-      <p id="w-msg" class="save-msg" role="status" aria-live="polite"></p>
-    </form>
+    <div id="savebar" class="savebar" hidden>
+      <div class="what">
+        <p id="dirty" class="dirty"></p>
+        <p id="save-msg" class="save-msg" role="status" aria-live="polite"></p>
+      </div>
+      <button id="undo-btn" class="quiet" type="button">Undo</button>
+      <button id="save-btn" class="primary" type="submit" form="settings-form">Save</button>
+    </div>
   </section>
 </main>
-
-<nav class="tabs" role="tablist">
-  <button role="tab" id="t-status" aria-controls="tab-status" aria-selected="true">Status</button>
-  <button role="tab" id="t-heard" aria-controls="tab-heard" aria-selected="false">Heard <span id="heard-badge" class="badge" hidden></span></button>
-  <button role="tab" id="t-messages" aria-controls="tab-messages" aria-selected="false">Messages <span id="msg-badge" class="badge" hidden></span></button>
-  <button role="tab" id="t-voice" aria-controls="tab-voice" aria-selected="false" hidden>Voice</button>
-  <button role="tab" id="t-settings" aria-controls="tab-settings" aria-selected="false">Settings</button>
-  <button role="tab" id="t-wifi" aria-controls="tab-wifi" aria-selected="false">WiFi</button>
-</nav>
 
 <script src="/app.js"></script>
 <script src="/messages.js"></script>

@@ -389,7 +389,7 @@ None of these exists yet, and none is promised.
 ## LoRa Voice (headset on the Pi)
 
 With a USB headset on the Pi (any one: it is found by itself; a separate USB
-microphone and speaker work too) and **Settings → Voice → Voice over LoRa
+microphone and speaker work too) and **Settings → Phone and voice → Voice over LoRa
 (experimental)** ticked, the station plays voice heard on `voice.freq_mhz` (433.200), and the
 web page's **Voice** tab has a hold-to-talk button that uses the headset's
 microphone. It needs `sox` and Codec2 (`libcodec2`). `voice.mode` is what the
@@ -411,10 +411,10 @@ sent until it moves back.
 
 ### Calls
 
-The Voice tab calls a station the way the pager and T-Deck do, and can be
+**Calls** (under Messages) calls a station the way the pager and T-Deck do, and can be
 called by them: **Voice calls** on at both ends, and the two hearing each other
 directly on the APRS channel (the call is set up with short messages that don't
-show in Messages). Settings are on the same tab. During a call the station still
+show in Messages). Voice settings are on the same page. During a call the station still
 hears and gates APRS, but holds its own beacons, status, digipeating and
 ordinary messages until the call ends. The pager's "backup copy of speech" is
 not offered.
