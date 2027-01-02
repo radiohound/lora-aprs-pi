@@ -213,8 +213,10 @@ for 30 days is dropped, and at most 500 are kept).
   **Good** from 3 to 12, **Weak** under 3.
 - **Who hears you**: who repeated or answered you, how strongly where a station has said, and in
   how many of your last 12 beacons. "At least" because a station that did not repeat a beacon may
-  still have heard it. From the strengths reported, a tip on whether less power would do (not
-  shown on a digipeater, or with auto reduced power on) and on the coding rate.
+  still have heard it. A strength a station has not told you itself is taken from the public map,
+  and under **From the public map** are the other stations that it says heard you in the last week.
+  From the strengths stations told you, a tip on whether less power would do (not shown on a
+  digipeater, or with auto reduced power on) and on the coding rate.
 - **One station** (click it), in four tabs. **TX** is how they hear you, **RX** how you hear them.
   - **Summary**: both directions, what it can do, and how each thing is known: **heard** (seen doing
     it) or **says** (it announced it). Anything else is "not known", never "no".
@@ -226,10 +228,16 @@ for 30 days is dropped, and at most 500 are kept).
     one it cannot hear.
   - **Way there**: how its latest packet reached you, hop by hop, how strong each hop was and how
     that is known, the other ways seen this week, and what is left if the far relay were off.
-- **Compare both ways**: every station that has said how it hears you in the last day, beside how
-  you hear it. The path is the same both ways, so the two strengths should differ only by the two
+- **Compare both ways**: every station known to hear you, beside how you hear it: what it told you
+  in the last day, or else what the public map holds from the last week (the card says which, and
+  from when). The path is the same both ways, so the two strengths should differ only by the two
   transmit powers: **Check** when they don't, **Noise** when one end hears much closer to its noise,
-  **Normal**, or **Can't tell** when a power is not known (only LACF 3 stations announce theirs).
+  **Normal**, or **Can't tell** when a power is not known. LACF 3 stations announce theirs; a plain
+  LoRa APRS packet does not say it, so pick it under **Its power** for the stations you know.
+  Against a map reading your own power is taken to be what it is now. With a signal below the noise,
+  radios differ in what "strength" they report, so a verdict on it needs the difference to hold
+  either way, or rests on the SNR. Stations that hear you which you have not heard are listed under
+  the rest.
   **Ask** sends `?APRSSR` to those that can answer, up to four, 15 seconds apart. An antenna that is
   poor both ways does not show up here.
 - **Channel**: how much of the time the frequency has been busy, over 10 minutes, the last hour or
@@ -247,9 +255,12 @@ dB to spare is reckoned as for the power tip: from the SNR up to +5 dB, and abov
 stops growing, from the signal strength over the receiver's sensitivity. On strong links it reads
 much higher than the margin on the web map, which uses SNR alone.
 
-**Who it hears**, **Way there** and the [Map](#map) pages read the public map's data files from
-`lora-data.aivu.com` while one of them is open, at most once a minute. It is a download; nothing
+**Who hears you**, **Compare both ways**, **Who it hears**, **Way there** and the [Map](#map) pages
+read the public map's data files from `lora-data.aivu.com` while one of them is open, at most once a
+minute (the first two: the week's file, about 50 KB, every ten minutes). It is a download; nothing
 about your station is sent with it. Without internet they show only what your own radio picked up.
+The map holds strengths from stations that share their logs over MQTT, from iGates on lora.link9.net
+(California and Arizona) and from N7UV's feed (Arizona).
 
 What counts as a station hearing you: it repeated your packet as the first digipeater, it
 acknowledged your message with no digipeater in between, a LACF 3 digipeater reported your
@@ -701,7 +712,7 @@ Run this way it never connects to APRS-IS or the map, so nothing made up gets ou
 | `lora_aprs_pi/emoticons.py` | ASCII emoticons the page draws as icons |
 | `lora_aprs_pi/station.py` | The station: radio loop, heard list, beacons |
 | `lora_aprs_pi/stationlog.py` | What is known about each other station, and the Stations pages' data |
-| `lora_aprs_pi/mapfeed.py` | Who hears whom from the public map, for the Map pages, **Who it hears** and **Way there** |
+| `lora_aprs_pi/mapfeed.py` | Who hears whom from the public map, for the Map and Stations pages |
 | `lora_aprs_pi/maps.py`, `pmtiles.py`, `regions.json` | The downloaded maps: cutting a state or country out of the large map files, and the outlines |
 | `lora_aprs_pi/igate.py` | APRS-IS connection, passcode, gating rules |
 | `lora_aprs_pi/static/symbols/` | The APRS symbol pictures shown in Settings: the [aprs.fi set by OH7LZB](https://github.com/hessu/aprs-symbols), under its own terms (see the README there) |

@@ -7,6 +7,7 @@ import math
 import os
 import queue
 import random
+import re
 import threading
 import time
 
@@ -104,6 +105,8 @@ class Station:
         self.mapfeed = mapfeed.MapFeed(fetch=self._map_data)          # the last day; also "Who it hears", "Way there"
         self.mapfeeds = {"1h": mapfeed.MapFeed(fetch=lambda: self._map_data("1h")), "24h": self.mapfeed,
                          "7d": mapfeed.MapFeed(fetch=lambda: self._map_data("7d"))}
+        # the week's reports of who heard us, for "Who hears you" and Compare both ways: history, so not often
+        self.weekfeed = mapfeed.MapFeed(fetch=lambda: self._map_data("7d"), every=600)
         self.maps = maps.Maps(os.path.join(state_dir, "maps"))         # the map files kept on this Pi
         self.ask_queue = collections.deque(maxlen=4)   # stations the page asked "how do you hear me?"
         self.asked_at = None                 # when the last of them was asked
@@ -1611,16 +1614,31 @@ class Station:
         here, radio = self._station_context()
         return self.stationlog.way(call, here, radio, self.mapfeed.links())
 
+    def _not_asked(self, calls):
+        return [c for c in calls if c not in self.ask_queue and not self.stationlog.asked_recently(c, ASK_AGAIN_S)]
+
     def compare_view(self):
-        out = self.stationlog.compare()
-        out["askable"] = [c for c in out["askable"]
-                          if c not in self.ask_queue and not self.stationlog.asked_recently(c, ASK_AGAIN_S)]
+        week = self.weekfeed.read()
+        out = self.stationlog.compare(public=week and week["links"], our_dbm=round(self._antenna_dbm()))
+        out["askable"] = self._not_asked(out["askable"])
+        out["map"] = week is not None
         return out
+
+    def set_station_power(self, call, dbm):
+        """The user's word for what a station sends with (dBm at its antenna), for Compare both ways; None forgets
+        it. Returns why not, or None."""
+        call = str(call or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9-]{1,12}", call):
+            return "Choose a station"
+        if dbm is not None and (type(dbm) is not int or not 0 <= dbm <= 40):
+            return "Power must be a whole number from 0 to 40 dBm"
+        self.stationlog.set_power(call, dbm)
+        return None
 
     def ask_all(self):
         """Ask every station that can answer, as many as the queue holds. (how many, why none)"""
         asked, why = 0, None
-        for call in self.compare_view()["askable"][:self.ask_queue.maxlen - len(self.ask_queue)]:
+        for call in self._not_asked(self.stationlog.compare()["askable"])[:self.ask_queue.maxlen - len(self.ask_queue)]:
             why = self.ask_signal(call)
             if why is None:
                 asked += 1
@@ -1658,9 +1676,12 @@ class Station:
             here = self._our_position()
         return self.maps.status(here)
 
-    def hears_us_view(self):
+    def hears_us_view(self, with_map=False):
+        """with_map: also the public map's reports (the front panel asks often and needs none of them)."""
         here, radio = self._station_context()
-        out = self.stationlog.hears_us(here, radio)
+        week = self.weekfeed.read() if with_map else None
+        out = self.stationlog.hears_us(here, radio, public=week and week["links"],
+                                       positions=week and week["positions"])
         with self.lock:
             auto = self.cfg["beacon"]["auto_reduce_power"]
             enabled = self.cfg["beacon"]["enabled"]

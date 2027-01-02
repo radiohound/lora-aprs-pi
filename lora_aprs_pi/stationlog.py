@@ -41,6 +41,7 @@ ROUTES_MAX = 8                   # ways one station's packets have reached us
 ROUTE_DAYS = 7
 TOLERANCE_DB = 6                 # two radios' readings differ by a few dB: less than this is not a difference
 SATURATED_SNR = 5                # above this the SNR no longer follows the signal, so it says nothing of noise
+MAP_S = 7 * 86400                # how old a report from the public map may be, and our reading beside it
 
 # path entries that are not stations
 _ALIAS = re.compile(r"^(WIDE|TRACE|RELAY|ECHO|GATE)\d?(-\d{1,2})?$|^(RFONLY|NOGATE|TCPIP|TCPXX|IGATE|I|qA.)$", re.I)
@@ -104,6 +105,27 @@ def _link_margin(link):
     return power.margin_db(link["rssi"], link["snr"], link["sf"])
 
 
+def _heard_by(public, me, now):
+    """{call: link}: the stations the public map says heard us within a week, the latest report of each."""
+    out = {}
+    if not me or me == "N0CALL":
+        return out
+    for link in public or []:
+        call = link["rx"]
+        if link["tx"] != me or call in (me, "N0CALL") or now - link["t"] > MAP_S:
+            continue
+        if call not in out or link["t"] > out[call]["t"]:
+            out[call] = link
+    return out
+
+
+def _map_signal(link):
+    """A report from the map in the shape of StationLog._level."""
+    margin, rssi = _link_margin(link), link.get("rssi")
+    return {"t": link["t"], "rssi": None if rssi is None else round(rssi), "snr": link.get("snr"),
+            "level": None if margin is None or rssi is None else _level_of(margin)}
+
+
 def _day(t):
     return time.strftime("%Y-%m-%d", time.localtime(t))
 
@@ -129,11 +151,17 @@ def judge(them_rssi, them_snr, you_rssi, you_snr, their_dbm, our_dbm):
     if their_dbm is None or our_dbm is None:
         return "unknown", None, None
     extra = (you_rssi - their_dbm) - (them_rssi - our_dbm)
-    if abs(extra) > TOLERANCE_DB:
+    # Below the noise some radios report the signal's own strength, and others mostly that of the noise (then
+    # rssi + snr is the signal). We can't tell which, so a difference counts only if it holds either way.
+    other = extra + min(you_snr, 0) - min(them_snr, 0)
+    if min(abs(extra), abs(other)) > TOLERANCE_DB and (extra > 0) == (other > 0):
         return "check", extra, None
-    if them_snr < SATURATED_SNR and you_snr < SATURATED_SNR:
+    weak, strong = min(them_snr, you_snr), max(them_snr, you_snr)
+    if strong < SATURATED_SNR or weak < 0:
         noise = (them_snr - our_dbm) - (you_snr - their_dbm)
-        if abs(noise) > TOLERANCE_DB:
+        # a saturated SNR only means "at least this much", so then it can only count against the other end
+        holds = strong < SATURATED_SNR or (them_snr > you_snr) == (noise > 0)
+        if holds and abs(noise) > TOLERANCE_DB:
             return "noise", extra, noise
     return "normal", extra, None
 
@@ -147,6 +175,13 @@ def _explain(rows):
             unknown = "how much power it sends" if theirs is None else "what power you sent"
             apart = f"{abs(gap)} dB apart" if gap else "The same both ways"
             text = f"{apart}, but {unknown} is not known."
+        elif r["verdict"] == "normal" and r.get("weak"):
+            text = "The two agree, allowing for the power each sends."
+        elif r["verdict"] == "noise" and r.get("weak"):
+            here = r["noise"] > 0
+            text = (f"Below the noise, so only clearness can be compared: {abs(round(r['noise']))} dB worse at "
+                    + ("your end: more noise here, or it sends less than set." if here
+                       else "its end: more noise there, or you send less than set."))
         elif r["verdict"] == "normal":
             text = (f"It sends {theirs} dBm and you send {mine}. That explains the difference."
                     if abs(gap) > TOLERANCE_DB else "About the same both ways.")
@@ -185,6 +220,7 @@ class StationLog:
         self.beacons = []            # ours, oldest first: {"n", "t", "info", "power"}
         self.trail = []              # where they were sent from: {"n", "t", "lat", "lon", "by": {call: [level, rssi]}}
         self.next_beacon = 1
+        self.powers = {}             # what the user says a station sends with: {call: dBm}
         self.dirty = False
         self.saved_at = 0.0
         self.load()
@@ -204,11 +240,12 @@ class StationLog:
             self.beacons = data.get("beacons", [])[-BEACONS:]
             self.trail = [p for p in data.get("trail", []) if now - p["t"] < TRAIL_S][-TRAIL_MAX:]
             self.next_beacon = data.get("next_beacon", 1)
+            self.powers = {str(c): v for c, v in data.get("powers", {}).items() if type(v) is int}
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             log.warning("could not read %s: %s", self.path, exc)
-            self.stations, self.beacons, self.trail = {}, [], []
+            self.stations, self.beacons, self.trail, self.powers = {}, [], [], {}
 
     def flush(self, force=False):
         """Write what changed, at most once a minute: the SD card should not wear for a station list."""
@@ -216,7 +253,8 @@ class StationLog:
             if not self.dirty or (not force and self.clock() - self.saved_at < SAVE_EVERY_S):
                 return
             data = json.dumps({"version": VERSION, "stations": self.stations, "beacons": self.beacons,
-                               "next_beacon": self.next_beacon, "trail": self.trail}, separators=(",", ":"))
+                               "next_beacon": self.next_beacon, "trail": self.trail, "powers": self.powers},
+                              separators=(",", ":"))
             self.dirty, self.saved_at = False, self.clock()
         try:
             with open(self.path + ".tmp", "w", encoding="utf-8") as f:
@@ -224,6 +262,17 @@ class StationLog:
             os.replace(self.path + ".tmp", self.path)
         except OSError as exc:
             log.warning("could not save %s: %s", self.path, exc)
+
+    def set_power(self, call, dbm):
+        """The user's word for what call sends with, for Compare both ways. None forgets it."""
+        with self.lock:
+            self.powers.pop(call, None)
+            if dbm is not None:
+                self.powers[call] = dbm
+                while len(self.powers) > MAX_STATIONS:
+                    del self.powers[next(iter(self.powers))]
+            self.dirty = True
+        self.flush(force=True)                                  # typed in by hand: don't leave it to the minute
 
     def _entry(self, call, now):
         e = self.stations.get(call)
@@ -616,10 +665,15 @@ class StationLog:
             out.update(self._where(e, here))
             return out
 
-    def hears_us(self, here, radio, now=None):
+    def hears_us(self, here, radio, now=None, public=None, positions=None):
         """The "Who hears you" page: who got the last beacon or has heard us since ("stations"), and who
-        heard us only before it ("earlier"). "beacon" on a row: it is known to have got that beacon."""
+        heard us only before it ("earlier"). "beacon" on a row: it is known to have got that beacon.
+
+        public, positions: the public map's links and where it puts stations. A strength a station has not told us
+        itself is taken from there (the row's "mapped": whose report, and when), and "mapped" lists the other
+        stations the map says heard us."""
         now = self.clock() if now is None else now
+        found = _heard_by(public, (self.call_fn() or "").upper(), now)
         with self.lock:
             last = self.beacons[-1] if self.beacons else None
             rows, earlier = [], []
@@ -639,10 +693,27 @@ class StationLog:
                        "signal": self._level(report, radio) if report else None, "tags": tags}
                 row.update(self._where(e, here))
                 row["beacon"] = bool(last and last["n"] in e["got"])
+                link = found.pop(e["call"], None)
+                if link and not (row["signal"] or {}).get("level"):
+                    row["signal"] = _map_signal(link)
+                    row["mapped"] = {"t": link["t"], "source": link.get("source")}
                 (rows if row["beacon"] or not last or heard["t"] >= last["t"] else earlier).append(row)
+            mapped = []
+            for call, link in found.items():
+                e = self.stations.get(call)
+                ours = e if e and e["direct"] and now - e["direct"]["t"] <= MAP_S else None     # we hear it too
+                row = {"call": call, "what": self._what(ours) if ours else None, "t": link["t"], "got": 0, "of": 0,
+                       "signal": _map_signal(link), "tags": [], "beacon": False,
+                       "mapped": {"t": link["t"], "source": link.get("source")}}
+                at = (positions or {}).get(call)
+                place = e if e and e["pos"] else {"pos": {"lat": at[0], "lon": at[1]} if at else None}
+                row.update(self._where(place, here))
+                mapped.append(row)
+        mapped.sort(key=lambda r: -r["t"])
         rows.sort(key=lambda r: (not r["beacon"], -((r["signal"] or {}).get("level") or 0), -r["got"]))
         earlier.sort(key=lambda r: -r["t"])
-        return {"beacon": {"t": last["t"]} if last else None, "beacons": len(self.beacons), "stations": rows, "earlier": earlier}
+        return {"beacon": {"t": last["t"]} if last else None, "beacons": len(self.beacons), "stations": rows,
+                "earlier": earlier, "mapped": mapped}
 
     def advice(self, radio, power_dbm, min_dbm, cr, now=None):
         """The two tips on "Who hears you", from reports with a strength on our packets in the last day.
@@ -935,28 +1006,61 @@ class StationLog:
                 "one_place": bool(first) and all(aprs.distance_km(first["lat"], first["lon"], p["lat"], p["lon"]) < 0.2
                                                  for p in points)}
 
-    def compare(self, now=None):
-        """Every station that said how it hears us, beside how we hear it (the last day)."""
+    def compare(self, now=None, public=None, our_dbm=None):
+        """Every station known to hear us, beside how we hear it.
+
+        What it heard of us is what it told us in the last day, or else what the public map holds from the last
+        week (public: the map's links; our_dbm: what we send with now, the only figure there is for those).
+        "heard_only": stations that hear us which we have not heard directly."""
         now = self.clock() if now is None else now
-        rows, one_way, askable = [], 0, []
+        found = _heard_by(public, (self.call_fn() or "").upper(), now)
+        rows, heard_only, one_way, askable = [], [], 0, []
+
+        def figures(x):
+            return x if x and x.get("rssi") is not None and x.get("snr") is not None else None
+
+        def said_by(report, link):
+            if figures(report):
+                return dict(report, source=report["how"], n=None, dbm=report.get("power"))
+            if figures(link):
+                return dict(link, source=link.get("source"), dbm=our_dbm)
+            return None
+
+        def only(call, said):
+            heard_only.append({"call": call, "rssi": round(said["rssi"]), "snr": said["snr"], "t": said["t"],
+                               "source": said["source"], "n": said.get("n")})
+
         with self.lock:
             for e in self.stations.values():
-                d = e["direct"] if e["direct"] and e["direct"]["t"] >= now - RECENT_S else None
-                r = e["report"] if e["report"] and e["report"]["t"] >= now - RECENT_S else None
+                call = e["call"]
+                d = e["direct"] if e["direct"] and e["direct"]["t"] >= now - MAP_S else None
+                recent = bool(d and d["t"] >= now - RECENT_S)
+                report = e["report"] if e["report"] and e["report"]["t"] >= now - RECENT_S else None
+                said = said_by(report, found.pop(call, None))
+                if recent and e["tocall"] == "APLRG1":            # only Ricardo's iGates and digipeaters answer
+                    askable.append(call)
+                if d and not figures(d):
+                    continue
+                if not said:
+                    one_way += recent
+                    continue
                 if not d:
+                    only(call, said)
                     continue
-                if e["tocall"] == "APLRG1":                       # only Ricardo's iGates and digipeaters answer
-                    askable.append(e["call"])
-                if d.get("rssi") is None or d.get("snr") is None:
-                    continue
-                if not r or r.get("rssi") is None or r.get("snr") is None:
-                    one_way += 1
-                    continue
-                their, ours = (e["cap"] or {}).get("power_dbm"), r.get("power")
-                verdict, extra, noise = judge(r["rssi"], r["snr"], d["rssi"], d["snr"], their, ours)
-                rows.append({"call": e["call"], "t": max(d["t"], r["t"]), "them": round(r["rssi"]), "you": round(d["rssi"]),
-                             "their_dbm": their, "our_dbm": ours, "verdict": verdict, "extra": extra, "noise": noise})
+                announced = (e["cap"] or {}).get("power_dbm")             # a LACF 3 station says what it sends with
+                theirs = self.powers.get(call) if announced is None else announced
+                ours = said["dbm"]
+                verdict, extra, noise = judge(said["rssi"], said["snr"], d["rssi"], d["snr"], theirs, ours)
+                rows.append({"call": call, "t": max(d["t"], said["t"]), "them": round(said["rssi"]),
+                             "you": round(d["rssi"]), "their_dbm": theirs, "our_dbm": ours, "verdict": verdict,
+                             "extra": extra, "noise": noise, "weak": min(said["snr"], d["snr"]) < 0,
+                             "them_t": said["t"], "you_t": d["t"], "source": said["source"], "n": said.get("n"),
+                             "announced": announced is not None})
+        for call, link in found.items():                          # never heard by us at all
+            if figures(link):
+                only(call, said_by(None, link))
         _explain(rows)
         order = {"check": 0, "noise": 1, "normal": 2, "unknown": 3}
         rows.sort(key=lambda r: (order[r["verdict"]], -r["t"]))
-        return {"stations": rows, "one_way": one_way, "askable": sorted(askable)}
+        heard_only.sort(key=lambda r: -r["t"])
+        return {"stations": rows, "heard_only": heard_only, "one_way": one_way, "askable": sorted(askable)}

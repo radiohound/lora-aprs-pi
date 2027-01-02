@@ -48,6 +48,17 @@ function youCell(s) {
   return muted(s.group === "them" ? "not heard" : s.group === "relay" ? "not directly" : "heard");
 }
 
+// Whose report a strength is, and its day.
+const SAID_BY = { answer: "it told you", call: "said on a call", events: "its MQTT report", link9: "lora.link9.net",
+                  jon: "N7UV's feed", report: "it said so" };
+const saidBy = (source) => SAID_BY[source] || "the public map";
+
+function mapDay(t) {
+  const label = dayLabel(t);                                  // (messages.js)
+  if (label === "Today" || label === "Yesterday") return label.toLowerCase();
+  return new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
 function callLink(call) {
   const a = el("a", "call", call);
   a.href = `#stations/call/${encodeURIComponent(call)}`;
@@ -148,16 +159,23 @@ function gotText(got, of) {
 }
 
 function hearsRow(r, of, earlier) {
-  const who = cell("c-call", "", callLink(r.call), el("div", "muted small", r.what));
+  // a station the public map says heard you, which you have not heard, has no page of its own
+  const who = cell("c-call", "", r.what ? callLink(r.call) : el("b", "", r.call),
+    el("div", "muted small", r.what || "Not heard by your radio"));
   const signal = r.signal && r.signal.level ? [strength(r.signal), el("span", "muted small", ` ${r.signal.rssi} dBm`)]
     : [muted("no strength reported")];
   const how = cell("c-how", "", ...r.tags.map((x) => el("span", "tag", x)));
-  if (earlier || !r.beacon) how.append(el("span", "muted small", ` ${ago(r.t)}`));
+  if (r.mapped) how.append(el("span", "tag", `${saidBy(r.mapped.source)}, ${mapDay(r.mapped.t)}`));
+  if (earlier || (!r.beacon && !r.mapped)) how.append(el("span", "muted small", ` ${ago(r.t)}`));
   const got = gotText(r.got, r.of), place = whereText(r);
-  return row(r.call, [
+  const cells = [
     who, cell("c-hears", "", ...signal), cell(got === "–" ? "c-got none" : "c-got", lastOf(of), got),
     cell(place ? "c-where" : "c-where none", "", place || muted("–")), how,
-  ]);
+  ];
+  if (r.what) return row(r.call, cells);
+  const still = el("tr", "row still");                         // no page to open
+  still.append(...cells);
+  return still;
 }
 
 function card(title, ...what) {
@@ -168,6 +186,7 @@ function card(title, ...what) {
 
 function tipCards(d) {
   const a = d.advice, out = [];
+  const fromMap = [...d.stations, ...d.earlier, ...d.mapped].some((r) => r.mapped);
   if (a.power) {
     const p = a.power;
     const text = p.count === 1 ? `${p.call} hears you with room to spare. ${p.dbm} dBm instead of ${p.now} would be enough.`
@@ -193,9 +212,13 @@ function tipCards(d) {
       : a.cr.roomy && a.cr.now > 5 ? `${now} now. With room to spare on every report, 4/5 would do.` : `${now} is right while strong.`;
     out.push(card("Coding rate", el("p", "", text),
       el("p", "muted small", "On a weak link 4/8 helps: about 40% longer on air. Settings, Radio.")));
-  } else if (d.stations.length || d.earlier.length) {
+  } else if ((d.stations.length || d.earlier.length) && !fromMap) {
     out.push(card("Signal strength", el("p", "small", "No station has said how strongly it hears you. Ricardo's iGates can be "
       + "asked from their station page. LACF 3 digipeaters say so when your beacons are LACF 3 (Settings, Beacon).")));
+  }
+  if (fromMap) {
+    out.push(card("About map readings", el("p", "small", "Strengths from the public map were reported by other "
+      + "stations, some of them days ago. Nothing is sent on air to get them.")));
   }
   return out;
 }
@@ -206,11 +229,14 @@ function renderHears(d) {
   $("#hears-verdict").className = `verdict ${kind}`;
   $("#hears-lede").textContent = line;
   const of = d.beacons;
-  if (d.stations.length || d.earlier.length) {
+  if (d.stations.length || d.earlier.length || d.mapped.length) {
     const t = table(["Station", "TX · how well they hear you", lastOf(of), "Where", "How we know"]);
     const body = t.tBodies[0];
     body.append(...d.stations.map((r) => hearsRow(r, of, false)));
     if (d.earlier.length) body.append(groupRow(5, "Earlier", ""), ...d.earlier.map((r) => hearsRow(r, of, true)));
+    if (d.mapped.length) {
+      body.append(groupRow(5, "From the public map", "last 7 days"), ...d.mapped.map((r) => hearsRow(r, of, false)));
+    }
     put($("#hears-list"), t);
   } else put($("#hears-list"));
   put($("#hears-tips"), ...tipCards(d));
@@ -304,7 +330,7 @@ async function stationsRefresh() {
   const p = page;
   try {
     if (p === "around") renderAround(await api(`/api/stations?period=${ST.period}`));
-    else if (p === "hears") renderHears(await api("/api/hears-you"));
+    else if (p === "hears") renderHears(await api("/api/hears-you?map=1"));
     else if (p === "compare") renderCompare(await api("/api/compare"));      // (stationtabs.js)
     else if (p === "channel") renderChannel(await api(`/api/channel?period=${CH.period}`));      // (channel.js)
     else if (p === "one") {

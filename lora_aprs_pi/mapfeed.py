@@ -1,8 +1,9 @@
 """Who hears whom, from the public LoRa map's data files: what stations that share their logs report.
 
-The station reads one only while a page that needs it is open, at most once a minute. It is a plain
-download of a public file; nothing about this station is sent. It covers only stations whose logs
-reach the map, so a link that is missing says nothing.
+The station reads one only while a page that needs it is open, at most once a minute (every ten minutes for the
+week's file that "Who hears you" and "Compare both ways" use). It is a plain download of a public file; nothing
+about this station is sent. It covers only stations whose logs reach the map, so a link that is missing says
+nothing.
 """
 
 import calendar
@@ -56,7 +57,8 @@ def parse(data):
         n = _number(p.get("n"))
         out.append({"rx": rx.upper()[:12], "tx": tx.upper()[:12], "n": None if n is None else int(n),
                     "rssi": _number(p.get("rssi")), "snr": _number(p.get("snr")), "sf": _number(p.get("sf")),
-                    "margin": _number(p.get("margin")), "t": t})
+                    "margin": _number(p.get("margin")), "t": t,
+                    "source": p["source"][:12] if isinstance(p.get("source"), str) else None})
     return out
 
 
@@ -96,8 +98,8 @@ def tracks(doc):
 
 
 class MapFeed:
-    def __init__(self, fetch=download, clock=time.monotonic):
-        self.fetch, self.clock = fetch, clock
+    def __init__(self, fetch=download, clock=time.monotonic, every=EVERY_S):
+        self.fetch, self.clock, self.every = fetch, clock, every
         self.lock = threading.Lock()
         self._data, self._good_at, self._tried_at = None, None, None
 
@@ -109,10 +111,10 @@ class MapFeed:
     def read(self):
         """{"links", "positions", "tracks"}, or None when the file can't be read."""
         now = self.clock()
-        due = self._tried_at is None or now - self._tried_at >= EVERY_S
+        due = self._tried_at is None or now - self._tried_at >= self.every
         if due and self.lock.acquire(blocking=self._tried_at is None):       # later readers don't queue behind a slow one
             try:
-                if self._tried_at is None or self.clock() - self._tried_at >= EVERY_S:
+                if self._tried_at is None or self.clock() - self._tried_at >= self.every:
                     self._read()
             finally:
                 self.lock.release()
