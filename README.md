@@ -398,6 +398,9 @@ It is Bluetooth **LE**, not classic Bluetooth: choose "Bluetooth LE" or "BLE TNC
 - **aprs.fi on iPhone:** sending messages in that app is a paid in-app feature; receiving needs nothing. Its "Transmit using" switch must be on TNC, and the app must be open to transmit. Its position beacons (tocall APFII0, path WIDE1-1,WIDE2-1) are refused with the default setting.
 - **Status:** tried on a Raspberry Pi 4 with a RAK2287 and aprs.fi on an iPhone: pairing, heard packets to the phone, messages both ways and reconnecting after a reboot worked. The not-paired notice on the page has not yet been run on a Pi. Other Pis, apps and Android are untested.
 
+**iPhone app testers:** the app isn't open to outside testers yet. If you'd like to try it when it is, contact me (K6ATV, via
+[QRZ.com](https://www.qrz.com/db/K6ATV)).
+
 ## Voice over LoRa (experimental)
 
 Push-to-talk voice with a
