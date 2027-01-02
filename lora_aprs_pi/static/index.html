@@ -28,6 +28,7 @@
     <a data-page="around" href="#stations">Around you</a>
     <a data-page="hears" href="#stations/hears-you">Who hears you</a>
     <a data-page="compare" href="#stations/compare">Compare both ways</a>
+    <a data-page="channel" href="#stations/channel">Channel</a>
     <a data-page="heard" href="#stations/heard">Packets heard <span class="badge heard-n" hidden></span></a>
   </div>
   <a id="t-messages" class="place" data-place="messages" href="#messages">Messages <span id="msg-badge" class="badge" hidden></span></a>
@@ -136,6 +137,52 @@
     <p id="compare-none" class="empty" hidden></p>
     <p id="compare-more" class="muted" hidden></p>
     <p class="foot">A poor antenna cuts both ways alike, so it does not show up here. Asking sends one short question to each on air, 15 seconds apart.</p>
+  </section>
+
+  <!-- How busy the channel is (channel.js) -->
+  <section id="tab-channel" class="tab wide" hidden aria-labelledby="h-channel">
+    <div class="page-head">
+      <div>
+        <h2 id="h-channel" class="page-title">How busy is the channel</h2>
+        <p id="channel-lede" class="page-lede">What this radio heard and sent</p>
+      </div>
+      <div id="channel-period" class="period" role="group" aria-label="Over">
+        <button type="button" data-period="10m">10 min</button><button type="button" data-period="1h">Last hour</button><button type="button" data-period="today">Today</button>
+      </div>
+    </div>
+    <p id="channel-none" class="empty" hidden></p>
+    <div id="channel-body" hidden>
+      <div id="channel-tiles" class="ch-tiles"></div>
+      <div class="ch-two">
+        <div class="card">
+          <h3>Time busy, last 24 hours</h3>
+          <div id="channel-legend" class="legend"></div>
+          <div id="channel-chart"></div>
+          <p class="muted small">Quiet under 5%, normal to 12, busy to 25, crowded above.</p>
+        </div>
+        <div class="card">
+          <h3>Who is using the air</h3>
+          <ul id="channel-who" class="ch-who"></ul>
+          <p id="channel-loudest" class="muted small"></p>
+        </div>
+      </div>
+      <div id="channel-multi" class="ch-two">
+        <div class="card">
+          <h3>By spreading factor</h3>
+          <table class="ch-table">
+            <thead><tr><th>SF</th><th>Stations</th><th>Packets</th><th>Air time</th><th>Busy</th></tr></thead>
+            <tbody id="channel-sfs"></tbody>
+          </table>
+          <p id="channel-silent" class="muted small"></p>
+        </div>
+        <div class="card">
+          <h3>SF7 or SF12</h3>
+          <div id="channel-advice"></div>
+        </div>
+      </div>
+      <p id="channel-other" class="muted small" hidden></p>
+      <p class="foot">Counts what this radio heard, damaged packets included, and what it sent. Signals too weak to hear are not counted, so the real figure is higher.</p>
+    </div>
   </section>
 
   <!-- Status -->
@@ -857,6 +904,7 @@
 <script src="/messages.js"></script>
 <script src="/stations.js"></script>
 <script src="/stationtabs.js"></script>
+<script src="/channel.js"></script>
 <script src="/panel.js"></script>
 <script src="/voice.js"></script>
 </body>

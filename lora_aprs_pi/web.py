@@ -14,7 +14,7 @@ from . import config, gps, hardware, igate, sx1302
 log = logging.getLogger("web")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/messages.js": "messages.js", "/voice.js": "voice.js", "/stations.js": "stations.js", "/stationtabs.js": "stationtabs.js", "/panel.js": "panel.js",
+FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/messages.js": "messages.js", "/voice.js": "voice.js", "/stations.js": "stations.js", "/stationtabs.js": "stationtabs.js", "/channel.js": "channel.js", "/panel.js": "panel.js",
          **{f"/symbols/symbols-{n}.png": f"symbols/symbols-{n}.png" for n in range(3)}}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".png": "image/png"}
@@ -140,6 +140,8 @@ class Handler(BaseHTTPRequestHandler):
                 view = {"numbers": st.station_numbers, "who": st.station_hears, "way": st.station_way}[url.path.rsplit("/", 1)[1]]
                 found = view(q.get("call", [""])[0])
                 return self._json(found) if found else self._json({"error": "Nothing is known about that station"}, 404)
+            if url.path == "/api/channel":
+                return self._json(st.channel_view(q.get("period", ["1h"])[0]))
             if url.path == "/api/compare":
                 return self._json(st.compare_view())
             if url.path == "/api/hears-you":

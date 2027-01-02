@@ -64,6 +64,7 @@ const PAGES = {
   hears:    { place: "stations", section: "hears",    hash: "stations/hears-you" },
   one:      { place: "stations", section: "one",      hash: "stations/call", menu: "around" },      // one station
   compare:  { place: "stations", section: "compare",  hash: "stations/compare" },
+  channel:  { place: "stations", section: "channel",  hash: "stations/channel" },
   heard:    { place: "stations", section: "heard",    hash: "stations/heard" },
   messages: { place: "messages", section: "messages", hash: "messages" },
   calls:    { place: "calls",    section: "voice",    hash: "calls", own: true },      // what the place itself opens
@@ -83,7 +84,7 @@ const PAGES = {
   network:  { place: "settings", section: "settings", hash: "settings/network", title: "Network",
               lede: "How you reach this page." },
 };
-const SECTIONS = ["status", "around", "hears", "one", "compare", "heard", "messages", "voice", "recordings", "settings"];
+const SECTIONS = ["status", "around", "hears", "one", "compare", "channel", "heard", "messages", "voice", "recordings", "settings"];
 const STATION_TABS = ["summary", "numbers", "who", "way"];
 let page = null;
 let openCall = "";            // the station the page "one" shows
@@ -99,7 +100,7 @@ function pageFor(hash) {
       openTab = STATION_TABS.includes(rest[1]) ? rest[1] : "summary";
       return "one";
     }
-    return b === "heard" ? "heard" : b === "hears-you" ? "hears" : b === "compare" ? "compare" : "around";
+    return b === "heard" ? "heard" : b === "hears-you" ? "hears" : b === "compare" ? "compare" : b === "channel" ? "channel" : "around";
   }
   if (a === "calls" || a === "voice") return b === "recordings" ? "recordings" : "calls";      // "voice": links made before
   if (a === "wifi") return "network";

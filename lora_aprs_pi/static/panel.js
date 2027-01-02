@@ -68,6 +68,10 @@ function panelWarnings() {
   else if (bl.unpaired) out.push(panelWarn("bad", "The phone is connected but not paired, so nothing it sends gets through. "
     + "Disconnect in the app, connect again and type the passkey shown here."));
   else if (bl.state === "unavailable") out.push(panelWarn("bad", `Bluetooth is not available: ${bl.error}`, "#settings/phone"));
+  // an app cannot be told over Bluetooth that its packet was turned down, so the station says it here
+  if (typeof bl.refused_s_ago === "number" && bl.refused_s_ago < 60) {
+    out.push(panelWarn("warn", `Not sent for the phone: ${bl.last_refusal}`, "#settings/phone"));
+  }
   if (ig.state === "connected" && !ig.verified) out.push(panelWarn("bad", "APRS-IS login not verified: check the callsign and passcode", "#settings/relay"));
   if (ig.state === "error") out.push(panelWarn("bad", `Can't reach APRS-IS: ${ig.error}`, "#settings/relay"));
   if (mq.state === "error") out.push(panelWarn("bad", `Can't reach the MQTT server: ${mq.error}`, "#settings/relay"));

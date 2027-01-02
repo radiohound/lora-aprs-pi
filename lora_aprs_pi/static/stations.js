@@ -306,6 +306,7 @@ async function stationsRefresh() {
     if (p === "around") renderAround(await api(`/api/stations?period=${ST.period}`));
     else if (p === "hears") renderHears(await api("/api/hears-you"));
     else if (p === "compare") renderCompare(await api("/api/compare"));      // (stationtabs.js)
+    else if (p === "channel") renderChannel(await api(`/api/channel?period=${CH.period}`));      // (channel.js)
     else if (p === "one") {
       const call = openCall, tab = openTab;
       showTab(tab);
@@ -368,6 +369,7 @@ $("#one-message").addEventListener("click", () => {
   mOpenThread(call);
 });
 
-setInterval(() => { if (!document.hidden && ["around", "hears", "one", "compare"].includes(page)) stationsRefresh(); }, 5000);
-// app.js opened the page before this file and stationtabs.js loaded, so wait for both
-document.addEventListener("DOMContentLoaded", () => { if (["around", "hears", "one", "compare"].includes(page)) stationsShown(page); });
+const LIVE = ["around", "hears", "one", "compare", "channel"];          // the pages that keep themselves current
+setInterval(() => { if (!document.hidden && LIVE.includes(page)) stationsRefresh(); }, 5000);
+// app.js opened the page before this file and stationtabs.js and channel.js loaded, so wait for them
+document.addEventListener("DOMContentLoaded", () => { if (LIVE.includes(page)) stationsShown(page); });

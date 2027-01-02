@@ -163,6 +163,7 @@ class TestStationSide(unittest.TestCase):
         self.st._ble_tick()
         self.assertEqual((self.st.radio.sent, self.st.ble_refused), ([], 1))
         self.assertEqual(self.st.ble_last_refusal, "only messages are allowed")
+        self.assertIn(self.st._ble_status(self.st.cfg)["refused_s_ago"], (0, 1))      # the front panel says so for a minute
 
     def test_eight_a_minute(self):
         for _ in range(10):

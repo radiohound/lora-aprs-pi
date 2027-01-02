@@ -774,3 +774,34 @@ svg.chart .span { stroke: var(--muted); stroke-width: 3; }
 #pair.done .pair-done { display: block; }
 /* on a phone it sits at the top, so the phone's own pairing box is less likely to cover the number */
 @media (max-width: 600px) { #pair { margin-top: 14px; } }
+
+/* the Channel page: how busy the frequency has been. SF7 and SF12 keep their colours wherever they show */
+:root { --ch-sf7: #00b894; --ch-sf12: #6a4ce2; --ch-busy: #9a6200; }
+@media (prefers-color-scheme: dark) { :root { --ch-sf7: #00a888; --ch-sf12: #9887ef; --ch-busy: #e0a44a; } }
+#tab-channel .card { margin: 0; }
+#tab-channel h3 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.ch-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 12px; margin-bottom: 12px; }
+.ch-big { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; margin: 2px 0 4px; }
+.ch-big b { font-size: 2.75rem; line-height: 1.1; }
+.ch-big span { font-size: 1.125rem; font-weight: 700; }
+.ch-tile p { margin-bottom: 0; }
+.ch-quiet { color: var(--listen); } .ch-busy { color: var(--ch-busy); } .ch-crowded { color: var(--fault); }
+.ch-two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+.ch-sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.ch-who { list-style: none; margin: 0; padding: 0; }
+.ch-who li { display: grid; grid-template-columns: minmax(0, 1fr) 96px 56px; gap: 0 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.ch-who li:last-child { border-bottom: 0; }
+.ch-who small { display: block; color: var(--muted); }
+.ch-who li > div > i { display: block; height: 8px; border-radius: 4px; }
+.ch-who em { font-style: normal; font-weight: 700; text-align: right; white-space: nowrap; }
+.ch-table { width: 100%; border-collapse: collapse; }
+.ch-table th { text-align: left; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; padding: 0 6px 6px 0; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+.ch-table td { padding: 9px 6px 9px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ch-table tr:last-child td { border-bottom: 0; }
+.ch-bar { display: block; height: 6px; border-radius: 3px; margin-top: 3px; min-width: 2px; }
+#channel-advice p { margin: 0 0 10px; }
+#channel-other { margin: 0 0 10px; }
+@media (max-width: 760px) { .ch-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 500px) { #channel-chart svg.chart text { font-size: 13px; } .ch-tiles { gap: 8px; } #tab-channel .ch-tile { padding: 12px 10px; } .ch-big b { font-size: 2.25rem; }
+  .ch-who li { grid-template-columns: minmax(0, 1fr) 64px 54px; } .ch-table td, .ch-table th { padding-right: 4px; } }
+@media (max-width: 359px) { .ch-table th:nth-child(2), .ch-table td:nth-child(2) { display: none; } }

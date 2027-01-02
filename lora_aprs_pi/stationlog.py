@@ -62,6 +62,20 @@ def used_hops(path):
     return out
 
 
+def transmitter(entry):
+    """Who put a received packet on the air, and what it was: (call, "pos", "msg", "rep" or None). The last relay for a
+    repeated packet; (None, None) when that relay gave no name, or the packet could not be read."""
+    source = (entry.get("source") or "").upper()
+    if not source:
+        return None, None
+    used = used_hops(entry.get("path"))
+    if used:
+        return used[-1][1], "rep"
+    if "*" in (entry.get("path") or ""):
+        return None, None
+    return source, {"position": "pos", "message": "msg"}.get(entry.get("type"))
+
+
 def signal_answer(text):
     """(rssi, snr) from an answer to ?APRSSR such as " -95dBm / 6.00dB / 120Hz *ab*", or None."""
     m = _SIGNAL_ANSWER.match(text or "")
