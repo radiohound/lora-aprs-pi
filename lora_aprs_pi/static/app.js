@@ -63,6 +63,7 @@ const PAGES = {
   around:   { place: "stations", section: "around",   hash: "stations" },
   hears:    { place: "stations", section: "hears",    hash: "stations/hears-you" },
   one:      { place: "stations", section: "one",      hash: "stations/call", menu: "around" },      // one station
+  compare:  { place: "stations", section: "compare",  hash: "stations/compare" },
   heard:    { place: "stations", section: "heard",    hash: "stations/heard" },
   messages: { place: "messages", section: "messages", hash: "messages" },
   calls:    { place: "calls",    section: "voice",    hash: "calls", own: true },      // what the place itself opens
@@ -82,9 +83,11 @@ const PAGES = {
   network:  { place: "settings", section: "settings", hash: "settings/network", title: "Network",
               lede: "How you reach this page." },
 };
-const SECTIONS = ["status", "around", "hears", "one", "heard", "messages", "voice", "recordings", "settings"];
+const SECTIONS = ["status", "around", "hears", "one", "compare", "heard", "messages", "voice", "recordings", "settings"];
+const STATION_TABS = ["summary", "numbers", "who", "way"];
 let page = null;
 let openCall = "";            // the station the page "one" shows
+let openTab = "summary";      // and which of its tabs
 
 // What the address after # asks for. Links made before the menu still work.
 function pageFor(hash) {
@@ -92,10 +95,11 @@ function pageFor(hash) {
   if (a === "settings") return PAGES[b] && PAGES[b].section === "settings" ? b : "station";
   if (a === "stations") {
     if (b === "call" && rest.length) {
-      try { openCall = decodeURIComponent(rest.join("/")).toUpperCase(); } catch (e) { return "around"; }
+      try { openCall = decodeURIComponent(rest[0]).toUpperCase(); } catch (e) { return "around"; }
+      openTab = STATION_TABS.includes(rest[1]) ? rest[1] : "summary";
       return "one";
     }
-    return b === "heard" ? "heard" : b === "hears-you" ? "hears" : "around";
+    return b === "heard" ? "heard" : b === "hears-you" ? "hears" : b === "compare" ? "compare" : "around";
   }
   if (a === "calls" || a === "voice") return b === "recordings" ? "recordings" : "calls";      // "voice": links made before
   if (a === "wifi") return "network";
@@ -113,7 +117,7 @@ function show(name) {
   if (p.section === "settings") showSettingsPage(page, from);
   if (page === "messages" && typeof messagesShown === "function") messagesShown();   // (messages.js loads after this file)
   // messages.js keeps its own address for a conversation, so leave that one as it is
-  const hash = page === "one" ? `${p.hash}/${encodeURIComponent(openCall)}` : p.hash;
+  const hash = page === "one" ? `${p.hash}/${encodeURIComponent(openCall)}${openTab === "summary" ? "" : `/${openTab}`}` : p.hash;
   if (page !== "messages" || !location.hash.startsWith("#messages")) history.replaceState(null, "", `#${hash}`);
   if (from && (from !== page || page === "one")) window.scrollTo(0, 0);
   if (p.place === "stations" && typeof stationsShown === "function") stationsShown(page);   // (stations.js and voice.js load later)

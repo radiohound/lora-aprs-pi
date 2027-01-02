@@ -7,8 +7,8 @@ try { ST.period = localStorage.getItem("period") || "hour"; } catch (e) { /* not
 
 const MILES = /^en-(US|GB)$/i.test(navigator.language || "");
 const LEVELS = { 3: "Strong", 2: "Good", 1: "Weak" };
-const GROUPS = [["both", "You hear each other", ""], ["them", "They hear you", "not heard by you"],
-                ["you", "You hear them", "do they hear you? not known"], ["relay", "Heard through a digipeater", "not heard directly"]];
+const GROUPS = [["both", "TX + RX · You hear each other", ""], ["them", "TX · They hear you", "not heard by you"],
+                ["you", "RX · You hear them", "do they hear you? not known"], ["relay", "Heard through a digipeater", "not heard directly"]];
 const SPAN = { hour: "in the last hour", today: "today", all: "in the last 30 days" };
 
 // ---------- pieces ----------
@@ -101,7 +101,7 @@ function renderAround(d) {
   $("#around-lede").textContent = n ? `${n} ${n === 1 ? "station" : "stations"} ${SPAN[d.period]}. Click one for the rest.`
     : `No stations ${SPAN[d.period]}. They show up here as they are heard.`;
   if (!n) return put($("#around-list"));
-  const t = table(["Station", "What it is", "It hears you", "You hear it", "Where", "Heard", "Can do"]);
+  const t = table(["Station", "What it is", "TX · they hear you", "RX · you hear them", "Where", "Heard", "Can do"]);
   const body = t.tBodies[0];
   for (const [group, title, note] of GROUPS) {
     const here = d.stations.filter((s) => s.group === group);
@@ -112,7 +112,7 @@ function renderAround(d) {
       if (whereText(s)) what.append(el("span", "narrow", ` · ${whereText(s)}`));
       body.append(row(s.call, [
         cell("c-call", "", callLink(s.call)), what,
-        cell("c-hears", "It hears you", hearsCell(s.hears_you)), cell("c-you", "You hear it", youCell(s)),
+        cell("c-hears", "TX · they hear you", hearsCell(s.hears_you)), cell("c-you", "RX · you hear them", youCell(s)),
         cell("c-where", "", whereText(s) || muted("–")), cell("c-age muted", "", age(s.t)),
         cell("c-can", "", ...s.can.map((c) => el("span", "cap", c))),
       ]));
@@ -207,7 +207,7 @@ function renderHears(d) {
   $("#hears-lede").textContent = line;
   const of = d.beacons;
   if (d.stations.length || d.earlier.length) {
-    const t = table(["Station", "How well it hears you", lastOf(of), "Where", "How we know"]);
+    const t = table(["Station", "TX · how well they hear you", lastOf(of), "Where", "How we know"]);
     const body = t.tBodies[0];
     body.append(...d.stations.map((r) => hearsRow(r, of, false)));
     if (d.earlier.length) body.append(groupRow(5, "Earlier", ""), ...d.earlier.map((r) => hearsRow(r, of, true)));
@@ -262,7 +262,8 @@ function renderOne(d) {
   $("#one-body").hidden = false;
   $("#one-call").textContent = $("#one-crumb").textContent = d.call;
   const seen = d.you_hear || d.via ? "heard" : "last seen";
-  $("#one-what").textContent = [d.what + (d.plain_only_so_far ? ", not using LACF" : ""), whereText(d), `${seen} ${ago(d.t)}`]
+  const through = d.via && (!d.you_hear || d.via.t > d.you_hear.t) ? `, through ${d.via.by}` : "";
+  $("#one-what").textContent = [d.what + (d.plain_only_so_far ? ", not using LACF" : ""), whereText(d), `${seen} ${ago(d.t)}${through}`]
     .filter(Boolean).join(" · ");
 
   const h = d.hears_you;
@@ -304,11 +305,16 @@ async function stationsRefresh() {
   try {
     if (p === "around") renderAround(await api(`/api/stations?period=${ST.period}`));
     else if (p === "hears") renderHears(await api("/api/hears-you"));
+    else if (p === "compare") renderCompare(await api("/api/compare"));      // (stationtabs.js)
     else if (p === "one") {
-      const call = openCall;
+      const call = openCall, tab = openTab;
+      showTab(tab);
       try {
         const d = await api(`/api/station?call=${encodeURIComponent(call)}`);
-        if (page === "one" && openCall === call) renderOne(d);
+        const more = tab === "summary" ? null : await api(`/api/station/${tab}?call=${encodeURIComponent(call)}`);
+        if (page !== "one" || openCall !== call || openTab !== tab) return;
+        renderOne(d);
+        if (more) TABS[tab](more, d);                                        // (stationtabs.js)
       } catch (e) {
         $("#one-call").textContent = $("#one-crumb").textContent = call;
         $("#one-what").textContent = "";
@@ -320,6 +326,15 @@ async function stationsRefresh() {
   } catch (e) { /* the status lamp already says the station can't be reached */ }
 }
 
+// The station page's tabs are links, so that a tab can be bookmarked and Back works.
+function showTab(tab) {
+  for (const a of $("#one-tabs").children) {
+    a.setAttribute("href", `#stations/call/${encodeURIComponent(openCall)}${a.dataset.tab === "summary" ? "" : `/${a.dataset.tab}`}`);
+    if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  for (const t of STATION_TABS) $(`#one-${t}`).hidden = t !== tab;
+}
+
 function stationsShown(name) {
   if (name === "one" && $("#one-call").textContent !== openCall) {      // another station: no leftovers from the last
     $("#one-body").hidden = true;
@@ -327,9 +342,10 @@ function stationsShown(name) {
     $("#one-what").textContent = "";
     $("#one-call").textContent = $("#one-crumb").textContent = openCall;
     // put() keeps elements whose wording is unchanged, and a button must never carry over to another station
-    for (const id of ["#one-hears", "#one-youhear", "#one-can", "#one-how"]) $(id).replaceChildren();
+    for (const id of ["#one-hears", "#one-youhear", "#one-can", "#one-how", "#one-numbers", "#one-who", "#one-way"]) $(id).replaceChildren();
     ST.asking = false;
   }
+  if (name === "one") showTab(openTab);
   stationsRefresh();
 }
 
@@ -352,5 +368,6 @@ $("#one-message").addEventListener("click", () => {
   mOpenThread(call);
 });
 
-setInterval(() => { if (!document.hidden && ["around", "hears", "one"].includes(page)) stationsRefresh(); }, 5000);
-if (["around", "hears", "one"].includes(page)) stationsShown(page);      // app.js opened the page before this file loaded
+setInterval(() => { if (!document.hidden && ["around", "hears", "one", "compare"].includes(page)) stationsRefresh(); }, 5000);
+// app.js opened the page before this file and stationtabs.js loaded, so wait for both
+document.addEventListener("DOMContentLoaded", () => { if (["around", "hears", "one", "compare"].includes(page)) stationsShown(page); });

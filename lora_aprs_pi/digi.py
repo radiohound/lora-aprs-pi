@@ -42,6 +42,14 @@ def rxt_signal(tuple4):
     return tuple4[0] - 130, tuple4[1] * 0.5 - 24
 
 
+def rxt_offset_hz(tuple4):
+    """The frequency error a relay measured, from its report (the inverse of rxt_tuple's third byte), or None."""
+    if tuple4[2] > RXT_MAX:
+        return None
+    x = (tuple4[2] - 45) / 45.0
+    return round(math.copysign(x * x, x) * 2500)
+
+
 def rxt_tuple(rssi, snr, freq_offset_hz, tth_ms, sf, bw_khz):
     """Four bytes. A value the radio did not give is 93, "not measured". SNR stops at 88: 89 is proposed as unmeasured."""
     if freq_offset_hz is None:

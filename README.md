@@ -156,7 +156,7 @@ above the page.
 | Place | What it shows |
 |---|---|
 | Front panel | The station drawn as a radio (**Panel** on a phone's tabs; see [The front panel](#the-front-panel)): the frequency, a signal meter, switches for the things you turn on and off, the last stations heard, and calls. |
-| Stations | **Around you**, **Who hears you** and a page for each station (see [Stations](#stations)). **Packets heard**: every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
+| Stations | **Around you**, **Who hears you**, **Compare both ways** and a page for each station (see [Stations](#stations)). **Packets heard**: every packet, newest first, with signal, distance and bearing, and the raw packet. Tags show **Gated** (sent to APRS-IS), **Repeated** (digipeated), **Sent** (your own transmissions), and **Your beacon, via …** (your beacon repeated by a digipeater). A packet that wasn't gated or repeated says why. |
 | Messages | Your APRS messages, one conversation per callsign (see [Messages](#messages)). A badge on Messages counts what you haven't read. |
 | Calls | Shown once voice is turned on: call a station heard directly, or talk on the voice channel. Under it, **Recordings**: what the range tests kept (see [Voice over LoRa](#voice-over-lora-experimental)). |
 | Settings | Seven pages. **Station**: callsign, symbol (with its picture), comment, status message, position and GPS (the serial devices found on the Pi are offered as buttons). **Radio**: board, module, frequency, speed and power. **Beacon**: how often, path, format, auto reduced power and Smart Beaconing. **Relay and internet**: digipeater, iGate and MQTT. **Phone**: Bluetooth TNC. **Voice**: Voice over LoRa, its channel and headset, incoming calls and range testing. **Network**: join a WiFi network, the hotspot and the settings password. |
@@ -214,8 +214,31 @@ for 30 days is dropped, and at most 500 are kept).
   how many of your last 12 beacons. "At least" because a station that did not repeat a beacon may
   still have heard it. From the strengths reported, a tip on whether less power would do (not
   shown on a digipeater, or with auto reduced power on) and on the coding rate.
-- **One station** (click it): both directions, what it can do, and how each thing is known:
-  **heard** (seen doing it) or **says** (it announced it). Anything else is "not known", never "no".
+- **One station** (click it), in four tabs. **TX** is how they hear you, **RX** how you hear them.
+  - **Summary**: both directions, what it can do, and how each thing is known: **heard** (seen doing
+    it) or **says** (it announced it). Anything else is "not known", never "no".
+  - **Numbers**: the latest signal each way (strength, SNR, dB to spare, frequency error and the
+    least power that would still keep 10 dB to spare), today's readings as a chart, and what the
+    station has done since you first heard it. The chart fills from the day this is installed.
+  - **Who it hears**: the stations it picked up in the last 24 hours, from the packets it passed on
+    to you and, when it shares its log, from the public map. A station missing from the list is not
+    one it cannot hear.
+  - **Way there**: how its latest packet reached you, hop by hop, how strong each hop was and how
+    that is known, the other ways seen this week, and what is left if the far relay were off.
+- **Compare both ways**: every station that has said how it hears you in the last day, beside how
+  you hear it. The path is the same both ways, so the two strengths should differ only by the two
+  transmit powers: **Check** when they don't, **Noise** when one end hears much closer to its noise,
+  **Normal**, or **Can't tell** when a power is not known (only LACF 3 stations announce theirs).
+  **Ask** sends `?APRSSR` to those that can answer, up to four, 15 seconds apart. An antenna that is
+  poor both ways does not show up here.
+
+dB to spare is reckoned as for the power tip: from the SNR up to +5 dB, and above that, where SNR
+stops growing, from the signal strength over the receiver's sensitivity. On strong links it reads
+much higher than the margin on the web map, which uses SNR alone.
+
+**Who it hears** and **Way there** read the public map's data file from `lora-data.aivu.com` while
+one of them is open, at most once a minute. It is a download; nothing about your station is sent
+with it. Without internet they show only what your own radio picked up.
 
 What counts as a station hearing you: it repeated your packet as the first digipeater, it
 acknowledged your message with no digipeater in between, a LACF 3 digipeater reported your
@@ -648,6 +671,7 @@ Run this way it never connects to APRS-IS or the map, so nothing made up gets ou
 | `lora_aprs_pi/emoticons.py` | ASCII emoticons the page draws as icons |
 | `lora_aprs_pi/station.py` | The station: radio loop, heard list, beacons |
 | `lora_aprs_pi/stationlog.py` | What is known about each other station, and the Stations pages' data |
+| `lora_aprs_pi/mapfeed.py` | Who hears whom from the public map, for **Who it hears** and **Way there** |
 | `lora_aprs_pi/igate.py` | APRS-IS connection, passcode, gating rules |
 | `lora_aprs_pi/static/symbols/` | The APRS symbol pictures shown in Settings: the [aprs.fi set by OH7LZB](https://github.com/hessu/aprs-symbols), under its own terms (see the README there) |
 | `lora_aprs_pi/mqtt.py` | The map feed: event lines and a small MQTT client |

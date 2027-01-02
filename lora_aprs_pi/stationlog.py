@@ -20,7 +20,7 @@ import re
 import threading
 import time
 
-from . import aprs, neighbours, power
+from . import aprs, digi, hardware, neighbours, power
 
 log = logging.getLogger("stations")
 
@@ -32,10 +32,17 @@ BEACONS = 12                     # how many of our own beacons "of your last 12"
 BEACON_ECHO_S = 600              # a repeat counts for a beacon sent at most this long ago
 RECENT_S = 24 * 3600             # "Who hears you" lists what is this recent
 STRONG_DB, GOOD_DB = 12, 3       # dB above what the receiver needs
+POINT_S = 600                    # one point on a signal chart for each ten minutes
+HISTORY_S = 24 * 3600            # how far back the signal charts and "Who it hears" go
+HEARS_MAX = 40                   # stations one station is known to hear
+ROUTES_MAX = 8                   # ways one station's packets have reached us
+ROUTE_DAYS = 7
+TOLERANCE_DB = 6                 # two radios' readings differ by a few dB: less than this is not a difference
+SATURATED_SNR = 5                # above this the SNR no longer follows the signal, so it says nothing of noise
 
 # path entries that are not stations
 _ALIAS = re.compile(r"^(WIDE|TRACE|RELAY|ECHO|GATE)\d?(-\d{1,2})?$|^(RFONLY|NOGATE|TCPIP|TCPXX|IGATE|I|qA.)$", re.I)
-_SIGNAL_ANSWER = re.compile(r"^\s*(-?\d{1,3})\s*dBm\s*/\s*(-?\d{1,2}(?:\.\d+)?)\s*dB\s*/\s*-?\d+\s*Hz")
+_SIGNAL_ANSWER = re.compile(r"^\s*(-?\d{1,3})\s*dBm\s*/\s*(-?\d{1,2}(?:\.\d+)?)\s*dB\s*/\s*(-?\d+)\s*Hz")
 
 # what the destination address says about the program that sent a packet
 APPS = {"APLRG1": "iGate or digipeater", "APLRT1": "Tracker", "APLPIK": "Pi station", "APZPGR": "Pager or T-Deck"}
@@ -61,22 +68,102 @@ def signal_answer(text):
     return (int(m.group(1)), float(m.group(2))) if m else None
 
 
+def answer_offset_hz(text):
+    """The frequency error in the same answer, or None."""
+    m = _SIGNAL_ANSWER.match(text or "")
+    return int(m.group(3)) if m else None
+
+
 def grade(rssi, snr, sf, bw_khz):
     """3 strong, 2 good, 1 weak: how far above what a receiver needs at that speed."""
     m = power.margin_db(rssi, snr, sf if sf in power.REQUIRED_SNR else 12, bw_khz or 125)
     return 3 if m >= STRONG_DB else 2 if m >= GOOD_DB else 1
 
 
+def _link_margin(link):
+    """dB to spare on a link from the map, by the same rule as our own readings (the map's figure where a part of it
+    is missing)."""
+    if link.get("rssi") is None or link.get("snr") is None or link.get("sf") not in power.REQUIRED_SNR:
+        return link.get("margin")
+    return power.margin_db(link["rssi"], link["snr"], link["sf"])
+
+
+def _day(t):
+    return time.strftime("%Y-%m-%d", time.localtime(t))
+
+
+def _level_of(margin):
+    return 3 if margin >= STRONG_DB else 2 if margin >= GOOD_DB else 1
+
+
+def _relay_report(pkt, position):
+    """What the relay at this place in the path said it heard of the one before it (LACF 3), or None."""
+    for t in (pkt.get("lacf") or {}).get("rxt") or []:
+        if t.get("index") == position:
+            signal = digi.rxt_signal(t["bytes"])
+            if signal:
+                return {"rssi": signal[0], "snr": signal[1], "fo": digi.rxt_offset_hz(t["bytes"])}
+    return None
+
+
+def judge(them_rssi, them_snr, you_rssi, you_snr, their_dbm, our_dbm):
+    """(verdict, extra dB, noise dB) for a station heard both ways. them_*: what it said it heard of us;
+    you_*: what we heard of it. The path is the same both ways, so the two strengths should differ by the two
+    transmit powers only. extra > 0: we hear it better than it hears us. noise > 0: more noise here."""
+    if their_dbm is None or our_dbm is None:
+        return "unknown", None, None
+    extra = (you_rssi - their_dbm) - (them_rssi - our_dbm)
+    if abs(extra) > TOLERANCE_DB:
+        return "check", extra, None
+    if them_snr < SATURATED_SNR and you_snr < SATURATED_SNR:
+        noise = (them_snr - our_dbm) - (you_snr - their_dbm)
+        if abs(noise) > TOLERANCE_DB:
+            return "noise", extra, noise
+    return "normal", extra, None
+
+
+def _explain(rows):
+    """The sentence under each compared station. Who to suspect depends on how the others came out."""
+    fine = any(r["verdict"] in ("normal", "noise") for r in rows)
+    for r in rows:
+        gap, mine, theirs = r["you"] - r["them"], r["our_dbm"], r["their_dbm"]
+        if r["verdict"] == "unknown":
+            unknown = "how much power it sends" if theirs is None else "what power you sent"
+            apart = f"{abs(gap)} dB apart" if gap else "The same both ways"
+            text = f"{apart}, but {unknown} is not known."
+        elif r["verdict"] == "normal":
+            text = (f"It sends {theirs} dBm and you send {mine}. That explains the difference."
+                    if abs(gap) > TOLERANCE_DB else "About the same both ways.")
+        elif r["verdict"] == "noise":
+            lead = "As strong both ways" if abs(gap) <= TOLERANCE_DB else "The powers explain the strengths"
+            text = f"{lead}, but {abs(round(r['noise']))} dB closer to the noise where {'you are' if r['noise'] > 0 else 'it is'}."
+        else:
+            weak_here = r["extra"] < 0                           # we hear it worse than the powers say we should
+            same = any(o is not r and o["verdict"] == "check" and (o["extra"] < 0) == weak_here for o in rows)
+            if weak_here:
+                text = f"It sends {theirs} dBm and you {mine}, yet you hear it " + (
+                    f"{-gap} dB weaker than it hears you." if gap < 0 else f"only {gap} dB stronger than it hears you.")
+                text += (" Others come in weak too: check your receiver." if same else
+                         " No other station shows this: check its transmitter." if fine else " Check its transmitter, or your receiver.")
+            else:
+                text = f"It sends {theirs} dBm and you {mine}, yet it hears you " + (
+                    f"{gap} dB weaker than you hear it." if gap > 0 else f"only {-gap} dB stronger than you hear it.")
+                text += (" Others hear you weakly too: check your transmitter." if same else
+                         " No other station shows this: check its receiver." if fine else " Check your transmitter, or its receiver.")
+        r["text"] = text
+
+
 def _blank(call, now):
     return {"call": call, "first": now, "last": now, "direct": None, "via": None, "tocall": None, "symbol": None,
             "pos": None, "lacf_t": None, "plain_t": None, "cap": None, "cap_t": None, "repeats_t": None,
             "internet_t": None, "voice_t": None, "heard_us": None, "report": None, "got": [], "asked_t": None,
-            "events": {}}
+            "events": {}, "hist": [], "told": [], "today": None, "hears": {}, "routes": {}}
 
 
 class StationLog:
-    def __init__(self, path, call_fn, clock=time.time):
+    def __init__(self, path, call_fn, clock=time.time, radio_fn=lambda: {"sf": 12, "bw_khz": 125}):
         self.path, self.call_fn, self.clock = path, call_fn, clock
+        self.radio_fn = radio_fn         # our SF and bandwidth, for packets whose radio does not say
         self.lock = threading.RLock()
         self.stations = {}
         self.beacons = []            # ours, oldest first: {"n", "t", "info", "power"}
@@ -144,12 +231,14 @@ class StationLog:
             return
         used = used_hops(pkt.get("path"))
         with self.lock:
+            self._relays_heard(pkt, source, used, now)
             # the last relay is the one whose transmission we received
             if used:
                 relay = used[-1][1]
                 if not self._mine(relay):
                     r = self._entry(relay, now)
                     r["direct"] = self._signal(pkt, now)
+                    self._point(r["hist"], now, self._margin(r["direct"]))
             for _, call in used:
                 if not self._mine(call):
                     self._entry(call, now)["repeats_t"] = now
@@ -159,8 +248,12 @@ class StationLog:
             if self._mine(source):
                 return
             if used and not self._mine(used[-1][1]):
-                self.stations[used[-1][1]]["events"]["passed"] = {"t": now, "x": source}
+                last = self.stations[used[-1][1]]
+                last["events"]["passed"] = {"t": now, "x": source}
+                self._count(last, "passed", now)
             e = self._entry(source, now)
+            self._count(e, "heard", now)
+            self._route(e, pkt, used, now)
             dest = (pkt.get("dest") or "").upper()
             if dest:
                 e["tocall"] = dest
@@ -181,12 +274,89 @@ class StationLog:
                 e["events"]["relayed"] = {"t": now, "x": used[-1][1]}
             else:
                 e["direct"] = self._signal(pkt, now)
+                self._point(e["hist"], now, self._margin(e["direct"]))
                 to_us = pkt.get("type") == "message" and (pkt.get("addressee") or "").upper() == (self.call_fn() or "").upper()
                 e["events"]["message" if to_us else "own"] = {"t": now, "x": pkt.get("type") or "packet"}
 
     @staticmethod
     def _signal(pkt, now):
-        return {"t": now, "rssi": pkt.get("rssi"), "snr": pkt.get("snr"), "sf": pkt.get("sf"), "bw": pkt.get("bw_khz")}
+        return {"t": now, "rssi": pkt.get("rssi"), "snr": pkt.get("snr"), "sf": pkt.get("sf"), "bw": pkt.get("bw_khz"),
+                "fo": pkt.get("freq_err_hz")}
+
+    def _margin(self, signal, radio=None):
+        """dB to spare on a signal, reckoned as everywhere else here (power.margin_db), at the speed it came in
+        (ours, where the radio does not say)."""
+        if not signal or signal.get("rssi") is None or signal.get("snr") is None:
+            return None
+        radio = radio or self.radio_fn()
+        sf = signal.get("sf") or radio["sf"]
+        return power.margin_db(signal["rssi"], signal["snr"], sf if sf in power.REQUIRED_SNR else 12,
+                               signal.get("bw") or radio["bw_khz"])
+
+    @staticmethod
+    def _point(series, now, margin):
+        """One more reading for a chart, as [time, dB to spare, how many]: readings within the same ten minutes
+        are averaged into one point, and points older than a day go."""
+        if margin is None:
+            return
+        if series and now // POINT_S == series[-1][0] // POINT_S:
+            t, mean, n = series[-1]
+            series[-1] = [t, round((mean * n + margin) / (n + 1), 1), n + 1]
+        else:
+            series.append([int(now), round(margin, 1), 1])
+        while series and series[0][0] < now - HISTORY_S:
+            series.pop(0)
+
+    @staticmethod
+    def _count(e, what, now):
+        day = _day(now)
+        if not e["today"] or e["today"]["day"] != day:
+            e["today"] = {"day": day, "heard": 0, "passed": 0}
+        e["today"][what] += 1
+
+    def _relays_heard(self, pkt, source, used, now):
+        """Each relay in a path heard the one before it: kept by the hour, for "Who it hears"."""
+        before, at = source, -1
+        for position, call in used:
+            # only where both are next to each other: a relay that gave no name in between breaks the chain
+            if position == at + 1 and not self._mine(call) and before not in (call, "N0CALL"):
+                e = self._entry(call, now)
+                h = e["hears"].get(before)
+                if h is None:
+                    if len(e["hears"]) >= HEARS_MAX:
+                        del e["hears"][min(e["hears"], key=lambda c: e["hears"][c]["t"])]
+                    h = e["hears"][before] = {"t": now, "h": {}, "sig": None}
+                h["t"] = now
+                hour = int(now // 3600)
+                h["h"][str(hour)] = h["h"].get(str(hour), 0) + 1
+                for old in [k for k in h["h"] if int(k) <= hour - HISTORY_S // 3600]:
+                    del h["h"][old]
+                report = _relay_report(pkt, position)
+                if report:
+                    h["sig"] = dict(report, t=now, sf=pkt.get("sf"), bw=pkt.get("bw_khz"))
+            before, at = call, position
+
+    def _route(self, e, pkt, used, now):
+        """The way a station's packet reached us, leg by leg, for "Way there". Not kept when a relay that gave no
+        name was in between, or when we were one of the relays."""
+        relays = [call for _, call in used]
+        if [p for p, _ in used] != list(range(len(used))) or e["call"] in relays or any(self._mine(c) for c in relays):
+            return
+        key = ",".join(relays)                                  # "" : heard directly
+        route = e["routes"].get(key)
+        if route is None:
+            if len(e["routes"]) >= ROUTES_MAX:
+                del e["routes"][min(e["routes"], key=lambda k: e["routes"][k]["t"])]
+            route = e["routes"][key] = {"t": now, "d": {}, "legs": [None] * (len(relays) + 1)}
+        route["t"] = now
+        route["d"][_day(now)] = route["d"].get(_day(now), 0) + 1
+        for old in [d for d in route["d"] if d < _day(now - (ROUTE_DAYS - 1) * 86400)]:
+            del route["d"][old]
+        for i in range(len(relays)):                            # leg i: how relay i heard the one before it
+            report = _relay_report(pkt, i)
+            if report:
+                route["legs"][i] = dict(report, t=now, sf=pkt.get("sf"), bw=pkt.get("bw_khz"))
+        route["legs"][-1] = self._signal(pkt, now)              # the last leg: how we heard it
 
     def _own_packet(self, pkt, used, now):
         """One of ours came back: the first relay heard it from us."""
@@ -202,7 +372,9 @@ class StationLog:
         exact = pkt.get("digi_report")
         if exact and exact.get("digi", "").upper() == call:
             e["report"] = {"t": now, "rssi": exact["rssi"], "snr": exact["snr"], "sf": pkt.get("sf"),
-                           "bw": pkt.get("bw_khz"), "how": "report", "power": beacon["power"] if beacon else None}
+                           "bw": pkt.get("bw_khz"), "how": "report", "power": beacon["power"] if beacon else None,
+                           "fo": (_relay_report(pkt, index) or {}).get("fo")}
+            self._point(e["told"], now, self._margin(e["report"]))
         if beacon and beacon["n"] not in e["got"]:
             oldest = self.beacons[0]["n"]
             e["got"] = [n for n in e["got"] if n >= oldest] + [beacon["n"]]
@@ -230,14 +402,16 @@ class StationLog:
             if direct:
                 e["heard_us"] = {"t": now, "how": "ack"}
 
-    def report(self, call, rssi, snr, sf, bw_khz, how, power_dbm=None, now=None):
+    def report(self, call, rssi, snr, sf, bw_khz, how, power_dbm=None, now=None, freq_err_hz=None):
         """call said how strongly it received us (how: "answer" or "call")."""
         now, call = self.clock() if now is None else now, (call or "").upper()
         if self._mine(call):
             return
         with self.lock:
             e = self._entry(call, now)
-            e["report"] = {"t": now, "rssi": rssi, "snr": snr, "sf": sf, "bw": bw_khz, "how": how, "power": power_dbm}
+            e["report"] = {"t": now, "rssi": rssi, "snr": snr, "sf": sf, "bw": bw_khz, "how": how, "power": power_dbm,
+                           "fo": freq_err_hz}
+            self._point(e["told"], now, self._margin(e["report"]))
             e["heard_us"] = {"t": now, "how": how}
             e["events"][how] = {"t": now, "rssi": rssi, "snr": snr}
             if how == "answer":
@@ -267,6 +441,7 @@ class StationLog:
             e = self._entry(call, now)
             e["voice_t"] = now
             e["direct"] = {"t": now, "rssi": rssi, "snr": snr, "sf": sf, "bw": bw_khz}
+            self._point(e["hist"], now, self._margin(e["direct"]))
             e["events"]["voice"] = {"t": now}
 
     # ---- for the web page ----
@@ -469,3 +644,163 @@ class StationLog:
         weakest = min(margins)[0]
         out["cr"] = {"now": cr, "weak": weakest < GOOD_DB, "roomy": weakest >= STRONG_DB}
         return out
+
+    # ---- the station page's tabs, and Compare both ways ----
+
+    def numbers(self, call, radio, min_dbm, now=None):
+        """The latest signal each way, the day's readings, and what the station has done. min_dbm: the least
+        our radio can send."""
+        now = self.clock() if now is None else now
+        with self.lock:
+            e = self.stations.get((call or "").upper())
+            if not e:
+                return None
+            cap = e["cap"] or {}
+            today = e["today"] if e["today"] and e["today"]["day"] == _day(now) else {"heard": 0, "passed": 0}
+            if cap.get("sf"):
+                speed = {"sf": cap["sf"], "bw_khz": cap["bw_khz"], "cr": cap["cr"], "how": "says"}
+            elif e["direct"]:
+                speed = {"sf": e["direct"].get("sf") or radio["sf"], "bw_khz": e["direct"].get("bw") or radio["bw_khz"],
+                         "cr": None, "how": "heard"}
+            else:
+                speed = None
+            report = e["report"]
+            return {"call": e["call"], "first": e["first"], "today": {"heard": today["heard"], "passed": today["passed"]},
+                    "tx": self._side(report, report.get("power") if report else None, min_dbm, radio),
+                    # no radio of theirs is known to go lower than the chip itself does
+                    "rx": self._side(e["direct"], cap.get("power_dbm"), hardware.CHIP_MIN_DBM, radio),
+                    "radio": speed,
+                    # in time order even if this Pi's clock was set back meanwhile (it may have no clock of its own)
+                    "heard": sorted([t, m] for t, m, _ in e["hist"] if t >= now - HISTORY_S),
+                    "told": sorted([t, m] for t, m, _ in e["told"] if t >= now - HISTORY_S)}
+
+    def _side(self, signal, sent_dbm, min_dbm, radio):
+        """One direction: the signal, its room to spare, and the least power that would keep enough of it."""
+        margin = self._margin(signal, radio)
+        if margin is None:
+            return None
+        least = None
+        if sent_dbm is not None:
+            least = math.ceil(sent_dbm - margin + power.TARGET_MARGIN_DB)
+            if min_dbm is not None:
+                least = max(least, math.ceil(min_dbm))
+        return {"t": signal["t"], "rssi": round(signal["rssi"]), "snr": signal["snr"], "margin": round(margin),
+                "fo_hz": signal.get("fo"), "with_dbm": sent_dbm, "least_dbm": least}
+
+    def who_it_hears(self, call, radio, links, now=None):
+        """The stations `call` is known to hear in the last day: from packets that came through it to us, and
+        from the log it shares with the map (links; None when that could not be read). A station missing here
+        is not one it cannot hear."""
+        now = self.clock() if now is None else now
+        call, me, since = (call or "").upper(), (self.call_fn() or "").upper(), now - HISTORY_S
+        with self.lock:
+            e = self.stations.get(call)
+            if not e:
+                return None
+            rows = {}
+            for other, h in e["hears"].items():
+                n = sum(c for hour, c in h["h"].items() if int(hour) >= int(since // 3600))
+                if not n or h["t"] < since:
+                    continue
+                signal = self._level(h["sig"], radio) if h["sig"] and h["sig"]["t"] >= since else None
+                rows[other] = {"n": n, "t": h["t"], "signal": signal, "how": "report" if signal else "repeat"}
+            logged = 0
+            for link in links or []:
+                if link["rx"] != call or link["tx"] == call or link["t"] < since:
+                    continue
+                logged += 1
+                seen = rows.get(link["tx"])
+                margin = _link_margin(link)
+                signal = None if link["rssi"] is None or margin is None else {
+                    "t": link["t"], "rssi": round(link["rssi"]), "level": _level_of(margin)}
+                rows[link["tx"]] = {"n": link["n"], "t": max(link["t"], seen["t"] if seen else 0), "signal": signal, "how": "log"}
+            heard = e["heard_us"]
+            if me not in rows and me != "N0CALL" and heard and heard["t"] >= since:
+                report = e["report"] if e["report"] and e["report"]["t"] >= since else None
+                rows[me] = {"n": None, "t": heard["t"], "signal": self._level(report, radio) if report else None,
+                            "how": "report" if report else heard["how"]}
+            for other, row in rows.items():
+                known = self.stations.get(other)
+                row.update(call=other, me=other == me,
+                           what="you" if other == me else self._what(known) if known else "Station",
+                           you=None if other == me else bool(known and known["direct"] and known["direct"]["t"] >= since))
+        out = sorted(rows.values(), key=lambda r: (not r["me"], -r["t"]))
+        return {"call": call, "stations": out, "log": "offline" if links is None else "ok" if logged else "none"}
+
+    def way(self, call, here, radio, links, now=None):
+        """How the station's latest packet reached us, leg by leg, and the other ways seen this week."""
+        now = self.clock() if now is None else now
+        call, me = (call or "").upper(), (self.call_fn() or "").upper()
+        with self.lock:
+            e = self.stations.get(call)
+            if not e:
+                return None
+            routes = {k: r for k, r in e["routes"].items() if r["t"] >= now - ROUTE_DAYS * 86400}
+            if not routes:
+                return {"call": call, "known": False}
+            first_day = _day(now - (ROUTE_DAYS - 1) * 86400)
+            count = {k: sum(n for d, n in r["d"].items() if d >= first_day) for k, r in routes.items()}
+            key = max(routes, key=lambda k: routes[k]["t"])
+            relays = key.split(",") if key else []
+            chain = [call] + relays + [me]                          # from the station to us
+            legs = []
+            for i, (sender, hearer) in enumerate(zip(chain, chain[1:])):
+                signal, how = routes[key]["legs"][i], "measured" if hearer == me else "report"
+                if not signal:
+                    link = next((x for x in links or [] if x["tx"] == sender and x["rx"] == hearer), None)
+                    signal, how = link, "log"
+                legs.append(self._leg(signal, how, radio))
+            known = [i for i, leg in enumerate(legs) if leg["margin"] is not None]
+            if len(known) > 1:
+                legs[min(known, key=lambda i: legs[i]["margin"])]["weakest"] = True
+            nodes = []
+            for c in chain:
+                station = self.stations.get(c)
+                node = {"call": c, "what": "you" if c == me else self._what(station) if station else "Station"}
+                if station and c != me:
+                    node.update(self._where(station, here))
+                nodes.append(node)
+            others = sorted((k for k in routes if k != key), key=lambda k: (-count[k], -routes[k]["t"]))
+            without = None
+            if relays:
+                # what is left if the relay nearest the station were off
+                alt = next((k for k in others if relays[0] not in k.split(",")), None)
+                without = {"relay": relays[0], "way": None if alt is None else alt.split(",") if alt else []}
+            return {"call": call, "known": True, "nodes": nodes[::-1], "legs": legs[::-1], "week": count[key],
+                    "t": routes[key]["t"], "without": without,
+                    "also": [{"via": k.split(",") if k else [], "n": count[k], "t": routes[k]["t"]} for k in others[:2]]}
+
+    def _leg(self, signal, how, radio):
+        """One hop of a way: how strong, and how we know. signal: a reading, or a link from the map."""
+        margin = _link_margin(signal) if how == "log" and signal else self._margin(signal, radio)
+        if margin is None:
+            return {"how": None, "rssi": None, "margin": None, "level": None}
+        rssi = signal.get("rssi")
+        return {"how": how, "rssi": None if rssi is None else round(rssi), "margin": round(margin, 1),
+                "level": _level_of(margin)}
+
+    def compare(self, now=None):
+        """Every station that said how it hears us, beside how we hear it (the last day)."""
+        now = self.clock() if now is None else now
+        rows, one_way, askable = [], 0, []
+        with self.lock:
+            for e in self.stations.values():
+                d = e["direct"] if e["direct"] and e["direct"]["t"] >= now - RECENT_S else None
+                r = e["report"] if e["report"] and e["report"]["t"] >= now - RECENT_S else None
+                if not d:
+                    continue
+                if e["tocall"] == "APLRG1":                       # only Ricardo's iGates and digipeaters answer
+                    askable.append(e["call"])
+                if d.get("rssi") is None or d.get("snr") is None:
+                    continue
+                if not r or r.get("rssi") is None or r.get("snr") is None:
+                    one_way += 1
+                    continue
+                their, ours = (e["cap"] or {}).get("power_dbm"), r.get("power")
+                verdict, extra, noise = judge(r["rssi"], r["snr"], d["rssi"], d["snr"], their, ours)
+                rows.append({"call": e["call"], "t": max(d["t"], r["t"]), "them": round(r["rssi"]), "you": round(d["rssi"]),
+                             "their_dbm": their, "our_dbm": ours, "verdict": verdict, "extra": extra, "noise": noise})
+        _explain(rows)
+        order = {"check": 0, "noise": 1, "normal": 2, "unknown": 3}
+        rows.sort(key=lambda r: (order[r["verdict"]], -r["t"]))
+        return {"stations": rows, "one_way": one_way, "askable": sorted(askable)}

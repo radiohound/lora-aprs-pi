@@ -27,6 +27,7 @@
   <div class="pages" data-of="stations" hidden>
     <a data-page="around" href="#stations">Around you</a>
     <a data-page="hears" href="#stations/hears-you">Who hears you</a>
+    <a data-page="compare" href="#stations/compare">Compare both ways</a>
     <a data-page="heard" href="#stations/heard">Packets heard <span class="badge heard-n" hidden></span></a>
   </div>
   <a id="t-messages" class="place" data-place="messages" href="#messages">Messages <span id="msg-badge" class="badge" hidden></span></a>
@@ -96,18 +97,45 @@
       </div>
       <button id="one-message" class="primary" type="button">Message</button>
     </div>
+    <nav id="one-tabs" class="period tabs" aria-label="About this station">
+      <a data-tab="summary">Summary</a>
+      <a data-tab="numbers">Numbers</a>
+      <a data-tab="who">Who it hears</a>
+      <a data-tab="way">Way there</a>
+    </nav>
     <p id="one-none" class="empty" hidden></p>
     <div id="one-body" hidden>
-      <div class="two">
-        <div class="card"><h3>It hears you</h3><div id="one-hears"></div></div>
-        <div class="card"><h3>You hear it</h3><div id="one-youhear"></div></div>
+      <div id="one-summary">
+        <div class="two">
+          <div class="card"><h3>TX · they hear you</h3><div id="one-hears"></div></div>
+          <div class="card"><h3>RX · you hear them</h3><div id="one-youhear"></div></div>
+        </div>
+        <div class="two">
+          <div class="card"><h3>What it can do</h3><table id="one-can" class="facts"></table></div>
+          <div class="card"><h3>How we know</h3><ul id="one-how" class="how"></ul></div>
+        </div>
+        <p class="foot">“Heard”: we saw it do this. “Says”: it announced it. Anything else shows as not known, never as no.</p>
       </div>
-      <div class="two">
-        <div class="card"><h3>What it can do</h3><table id="one-can" class="facts"></table></div>
-        <div class="card"><h3>How we know</h3><ul id="one-how" class="how"></ul></div>
-      </div>
-      <p class="foot">“Heard”: we saw it do this. “Says”: it announced it. Anything else shows as not known, never as no.</p>
+      <div id="one-numbers" hidden></div>
+      <div id="one-who" hidden></div>
+      <div id="one-way" hidden></div>
     </div>
+  </section>
+
+  <section id="tab-compare" class="tab wide" hidden aria-labelledby="h-compare">
+    <div class="page-head">
+      <div>
+        <h2 id="h-compare" class="page-title">Compare both ways</h2>
+        <p class="page-lede">Stations that told you how they hear you</p>
+      </div>
+      <button id="compare-ask" class="primary" type="button" hidden></button>
+    </div>
+    <p id="compare-asked" class="muted small" role="status" hidden></p>
+    <div class="legend"><span><i class="dot tx-dot"></i>TX · they hear you</span><span><i class="dot rx-dot"></i>RX · you hear them</span><span>dBm</span></div>
+    <div id="compare-list" class="cmp"></div>
+    <p id="compare-none" class="empty" hidden></p>
+    <p id="compare-more" class="muted" hidden></p>
+    <p class="foot">A poor antenna cuts both ways alike, so it does not show up here. Asking sends one short question to each on air, 15 seconds apart.</p>
   </section>
 
   <!-- Status -->
@@ -813,6 +841,7 @@
 <script src="/app.js"></script>
 <script src="/messages.js"></script>
 <script src="/stations.js"></script>
+<script src="/stationtabs.js"></script>
 <script src="/panel.js"></script>
 <script src="/voice.js"></script>
 </body>

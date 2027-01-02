@@ -290,7 +290,7 @@ class CallControl:
     def _note_report(self, rssi, snr):
         """The other station said how it hears us: keep it for the Stations pages."""
         if self.call.peer:
-            self.st.stationlog.report(self.call.peer, rssi, snr, self.call.params.sf, 125, "call")
+            self.st.stationlog.report(self.call.peer, rssi, snr, self.call.params.sf, 125, "call", self.st.voice_antenna_dbm())
 
     def _finish_rx(self, total):
         rx, self.rx = self.rx, None

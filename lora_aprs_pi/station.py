@@ -10,7 +10,7 @@ import random
 import threading
 import time
 
-from . import aprs, ax25kiss, ble_tnc, capability, config, digi, frames, hardware, igate, lacf3, messages, mqtt, neighbours, neural, parrot, phonelink, power
+from . import aprs, ax25kiss, ble_tnc, capability, config, digi, frames, hardware, igate, lacf3, mapfeed, messages, mqtt, neighbours, neural, parrot, phonelink, power
 from . import smartbeacon, stationlog, talk, voice, voicecall
 from . import callctl
 from .sx126x import airtime_s
@@ -43,6 +43,7 @@ RADIO_RETRY_S = 15
 STATUS_AFTER_BEACON_S = 15     # the first status message follows the first beacon by this much
 ASK_ANSWER_S = 180               # an answer to our ?APRSSR this soon after it is kept out of Messages
 ASK_AGAIN_S = 60                 # the same station is not asked again sooner than this
+ASK_GAP_S = 15                   # between two questions, so that the first answer is not talked over
 LAMP_S = 3                       # the front panel's TX and RX lamps stay lit this long (the page asks every 2 s)
 APRSIS_SOON_S = 20             # after a login or "Send beacon now": the position on APRS-IS this soon
 LISTEN_S = 3.0                # the talk screen counts as open this long after it last said so
@@ -94,8 +95,11 @@ class Station:
         state_dir = os.path.dirname(os.path.abspath(cfg_path))
         self.auto_power = power.AutoPower(self.cfg["radio"]["power_dbm"], os.path.join(state_dir, "power-state.json"))
         self.messenger = messages.Messenger(os.path.join(state_dir, "messages.json"), self._my_call, self._heard_info)
-        self.stationlog = stationlog.StationLog(os.path.join(state_dir, "stations.json"), self._my_call)
+        self.stationlog = stationlog.StationLog(os.path.join(state_dir, "stations.json"), self._my_call,
+                                                radio_fn=lambda: self.cfg["radio"])
+        self.mapfeed = mapfeed.MapFeed(fetch=self._map_data)
         self.ask_queue = collections.deque(maxlen=4)   # stations the page asked "how do you hear me?"
+        self.asked_at = None                 # when the last of them was asked
         self.calls = callctl.CallControl(self)
         self.calls.choose = self.speech_mode
         self.recordings = parrot.Store(os.path.join(state_dir, "recordings"))
@@ -434,6 +438,12 @@ class Station:
     def chip_dbm(self):
         with self.lock:
             return config.radio_settings(self.cfg)[1]["chip_dbm"]
+
+    def voice_antenna_dbm(self):
+        """What speech goes out at, for the reports a call brings back."""
+        with self.lock:
+            wanted, prof = self.cfg["voice"]["power_dbm"], config.radio_settings(self.cfg)[0]
+        return hardware.antenna_power(min(wanted, self.chip_dbm()), prof)
 
     def voice_channel_changed(self):
         """A call began or ended: restart the radio if it has to listen somewhere else."""
@@ -862,7 +872,7 @@ class Station:
         with self.lock:
             rd = self.cfg["radio"]
         self.stationlog.report(source, signal[0], signal[1], entry.get("sf") or rd["sf"], entry.get("bw_khz") or rd["bw_khz"],
-                               "answer", self._antenna_dbm())
+                               "answer", self._antenna_dbm(), freq_err_hz=stationlog.answer_offset_hz(got["text"]))
         return ours and got["number"] is None
 
     def _antenna_dbm(self):
@@ -1321,6 +1331,8 @@ class Station:
         path), as plain APRS, which is all Ricardo's iGates read. No retries."""
         if not self.ask_queue or self.radio is None:
             return
+        if self.asked_at is not None and time.monotonic() - self.asked_at < ASK_GAP_S:
+            return
         to = self.ask_queue.popleft()
         with self.lock:
             call = self.cfg["station"]["callsign"]
@@ -1333,6 +1345,7 @@ class Station:
             log.info("question not sent: channel busy for %d s", CAD_MAX_WAIT_S)
             return
         on_air = self.radio.transmit(frame, **extra)
+        self.asked_at = time.monotonic()
         self.stationlog.asked(to)
         if self.events:
             self._feed("tx", self.events.tx(frame, **extra))
@@ -1504,6 +1517,41 @@ class Station:
     def station_view(self, call):
         here, radio = self._station_context()
         return self.stationlog.detail(call, here, radio)
+
+    def station_numbers(self, call):
+        with self.lock:
+            prof = config.radio_settings(self.cfg)[0]
+        return self.stationlog.numbers(call, self._station_context()[1], hardware.antenna_power(hardware.CHIP_MIN_DBM, prof))
+
+    def station_hears(self, call):
+        return self.stationlog.who_it_hears(call, self._station_context()[1], self.mapfeed.links())
+
+    def station_way(self, call):
+        here, radio = self._station_context()
+        return self.stationlog.way(call, here, radio, self.mapfeed.links())
+
+    def compare_view(self):
+        out = self.stationlog.compare()
+        out["askable"] = [c for c in out["askable"]
+                          if c not in self.ask_queue and not self.stationlog.asked_recently(c, ASK_AGAIN_S)]
+        return out
+
+    def ask_all(self):
+        """Ask every station that can answer, as many as the queue holds. (how many, why none)"""
+        asked, why = 0, None
+        for call in self.compare_view()["askable"][:self.ask_queue.maxlen - len(self.ask_queue)]:
+            why = self.ask_signal(call)
+            if why is None:
+                asked += 1
+        return asked, None if asked else why or "No station can be asked just now."
+
+    def _map_data(self):
+        """The map's data file, for "Who it hears" and "Way there": a made-up one with the pretend radio, and
+        nothing when this station keeps off the internet."""
+        if self.simulate:
+            from .sim_radio import pretend_map
+            return pretend_map()
+        return None if self.offline else mapfeed.download()
 
     def hears_us_view(self):
         here, radio = self._station_context()

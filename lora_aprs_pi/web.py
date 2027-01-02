@@ -14,7 +14,7 @@ from . import config, gps, hardware, igate, sx1302
 log = logging.getLogger("web")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/messages.js": "messages.js", "/voice.js": "voice.js", "/stations.js": "stations.js", "/panel.js": "panel.js",
+FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/messages.js": "messages.js", "/voice.js": "voice.js", "/stations.js": "stations.js", "/stationtabs.js": "stationtabs.js", "/panel.js": "panel.js",
          **{f"/symbols/symbols-{n}.png": f"symbols/symbols-{n}.png" for n in range(3)}}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".png": "image/png"}
@@ -136,6 +136,12 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/station":
                 found = st.station_view(q.get("call", [""])[0])
                 return self._json(found) if found else self._json({"error": "Nothing is known about that station"}, 404)
+            if url.path in ("/api/station/numbers", "/api/station/who", "/api/station/way"):
+                view = {"numbers": st.station_numbers, "who": st.station_hears, "way": st.station_way}[url.path.rsplit("/", 1)[1]]
+                found = view(q.get("call", [""])[0])
+                return self._json(found) if found else self._json({"error": "Nothing is known about that station"}, 404)
+            if url.path == "/api/compare":
+                return self._json(st.compare_view())
             if url.path == "/api/hears-you":
                 return self._json(st.hears_us_view())
             if url.path == "/api/settings":
@@ -169,6 +175,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self.wifi.status() if self.wifi else {"available": False})
             if url.path == "/api/wifi/scan":
                 return self._json({"networks": self.wifi.scan() if self.wifi else []})
+            if url.path.startswith("/api/"):                  # an open page newer than this program: say so plainly
+                return self._json({"error": "Not found"}, 404)
             # Anything else gets the page, so a phone joining the hotspot pops it up as a sign-in page.
             return self._file("index.html")
         except Exception as exc:
@@ -217,6 +225,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/beacon":
                 self.station.beacon_now()
                 return self._json({"ok": True})
+            if url.path == "/api/compare/ask":
+                asked, why = self.station.ask_all()
+                return self._json({"asked": asked} if asked else {"error": why}, 200 if asked else 409)
             if url.path == "/api/station/ask":
                 why = self.station.ask_signal(str(body.get("call", "")))
                 return self._json({"ok": True} if why is None else {"error": why}, 200 if why is None else 409)
@@ -292,10 +303,14 @@ class Handler(BaseHTTPRequestHandler):
         return hmac.compare_digest(given.encode(), want.encode())
 
 
+class _Server(ThreadingHTTPServer):
+    request_queue_size = 32        # a page asks for all its files at once: the default of 5 turns some away
+
+
 def serve(station, wifi, host, port):
     Handler.station = station
     Handler.wifi = wifi
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = _Server((host, port), Handler)
     server.daemon_threads = True
     log.info("web page on http://%s:%d", host or "0.0.0.0", port)
     return server

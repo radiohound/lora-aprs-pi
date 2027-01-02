@@ -8,6 +8,7 @@ your beacon, stations acknowledge your messages, and an iGate answers ?APRSSR.
 Tests leave it quiet.
 """
 
+import json
 import random
 import time
 
@@ -30,6 +31,19 @@ CHATTY_PACKETS = [                     # only with --simulate: the digipeater it
     b"N0TEST-3>APZPGR,N0DEMO-1*:!3702.40N/12131.00W[Heard through the hill",
 ]
 ASKED_STATION = "N0DEMO-10"            # the pretend iGate that answers ?APRSSR
+
+
+def pretend_map(now=None):
+    """The map's data file for the pretend stations, as the real one is laid out."""
+    now = time.time() if now is None else now
+    links = [("N0TEST-3", PRETEND_DIGI, 14, -101.0, 14.0, 300), ("N0TEST-9", PRETEND_DIGI, 6, -121.0, 1.5, 1200),
+             ("N0TEST-5", PRETEND_DIGI, 3, -112.0, 7.0, 2400), ("N0TEST-21", PRETEND_DIGI, 1, -123.0, -0.5, 7200),
+             ("N0TEST-7", ASKED_STATION, 9, -97.0, 20.0, 600), ("N0DEMO-3", PRETEND_DIGI, 31, -108.0, 9.0, 900)]
+    return json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"kind": "link", "tx": tx, "rx": rx, "n": n, "rssi": rssi, "margin": margin,
+                                           "snr": margin - 20, "sf": 12,          # as the real file: margin = SNR - limit
+                                           "last": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - ago))}}
+        for tx, rx, n, rssi, margin, ago in links]}).encode()
 
 
 class SimRadio:

@@ -653,6 +653,68 @@ a.key:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .how time { color: var(--listen); font-weight: 700; }
 .how small { display: block; color: var(--muted); }
 
+/* the station page's tabs: links that look like the segmented control */
+.period a { color: var(--muted); padding: 7px 14px; text-decoration: none; white-space: nowrap; }
+.period a[aria-current="page"] { background: var(--listen-soft); color: var(--listen); font-weight: 700; }
+.tabs { max-width: 100%; margin-bottom: 14px; }
+@media (max-width: 500px) { .tabs { display: flex; } .tabs a { flex: 1; padding: 7px 4px; font-size: 0.875rem; text-align: center; } }
+@media (max-width: 359px) { .tabs a { font-size: 0.8125rem; padding: 7px 2px; } }
+
+/* the two directions, each with its colour: RX what you hear, TX how they hear you */
+:root { --series-rx: #257de0; --series-tx: #d4437e; }
+@media (prefers-color-scheme: dark) { :root { --series-rx: #338ced; --series-tx: #e24d8b; } }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.rx-dot { background: var(--series-rx); } .tx-dot { background: var(--series-tx); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.8125rem; color: var(--muted); margin-bottom: 4px; }
+svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; }
+svg.chart text { font: 11px system-ui, -apple-system, sans-serif; fill: var(--muted); }
+svg.chart .grid { stroke: var(--line); stroke-width: 1; }
+svg.chart .rx-line { fill: none; stroke: var(--series-rx); stroke-width: 2; stroke-linejoin: round; }
+svg.chart .rx-mark { fill: var(--series-rx); } svg.chart .tx-mark { fill: var(--series-tx); }
+svg.chart .ring { stroke: var(--panel); stroke-width: 2; }
+svg.chart .hair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+svg.chart .span { stroke: var(--muted); stroke-width: 3; }
+.chart-box { position: relative; }
+.tip-over { position: absolute; top: 0; transform: translateX(-50%); background: var(--ink); color: var(--paper); border-radius: 6px;
+  padding: 2px 8px; font-size: 0.75rem; white-space: nowrap; pointer-events: none; }
+.nums th { text-align: left; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em;
+  padding: 0 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+.nums th small { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.nums td b { white-space: nowrap; }
+.nums td small { display: block; color: var(--muted); }
+
+/* who it hears */
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.pill { border: 1px solid var(--listen); color: var(--listen); border-radius: 99px; padding: 2px 10px; font-size: 0.75rem;
+  font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.pill.off { border-color: var(--tx); color: var(--tx); }
+.orange { border: 1px solid var(--tx); background: var(--tx-soft); border-radius: var(--radius); padding: 10px 12px; margin: 0 0 10px; }
+.more { border: 1px dashed var(--muted); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0; text-align: center;
+  color: var(--muted); font-size: 0.875rem; }
+.more b { display: block; color: var(--ink); margin-bottom: 2px; }
+
+/* way there */
+.way { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.hops { list-style: none; margin: 0; padding: 0; max-width: 34rem; }
+.hops .st { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
+.hops .st b, .hops .st .call { font-size: 1.0625rem; }
+.hops .link { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-left: 24px; padding: 10px 0 10px 18px;
+  border-left: 4px solid var(--line); }
+.hops .link.l3 { border-color: var(--listen); } .hops .link.l2 { border-color: var(--tx); } .hops .link.l1 { border-color: var(--fault); }
+
+/* compare both ways */
+.cmp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 6px; }
+.cmp .card-head { margin-bottom: 4px; }
+.cmp p { margin: 4px 0 0; font-size: 0.875rem; }
+.grade { border: 1px solid var(--line); border-radius: 99px; padding: 1px 10px; font-size: 0.75rem; font-weight: 800;
+  letter-spacing: 0.04em; white-space: nowrap; }
+.grade.warn { border-color: var(--tx); color: var(--tx); } .grade.fine { border-color: var(--listen); color: var(--listen); }
+@media (min-width: 1000px) {
+  .way { grid-template-columns: minmax(0, 34rem) minmax(0, 1fr); }
+  .cmp { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* on a phone a row of a station list is a small card */
 @media (max-width: 859px) {
   .list, .list tbody, .list tr, .list td, .list th { display: block; }
