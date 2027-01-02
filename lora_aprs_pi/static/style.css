@@ -691,7 +691,7 @@ svg.chart .span { stroke: var(--muted); stroke-width: 3; }
 .nums th { text-align: left; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em;
   padding: 0 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: bottom; }
 .nums th small { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; }
-.nums td b { white-space: nowrap; }
+.nums td b, .nums td .muted { white-space: nowrap; }
 .nums td small { display: block; color: var(--muted); }
 
 /* who it hears */
